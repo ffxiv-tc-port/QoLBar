@@ -15,12 +15,13 @@ public class JobCondition : ICondition, IDrawableCondition, IArgCondition, ICond
     {
         var jobs = DalamudApi.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>();
         var r = jobs.GetRowOrDefault((uint)cndCfg.Arg);
-        if (!ImGui.BeginCombo("##Job", r?.Abbreviation.ToString())) return;
+        if (!ImGui.BeginCombo("##Job", r?.Name.ToString())) return;
 
         foreach (var j in jobs)
         {
             if (j.RowId == 0) continue;
-            if (!ImGui.Selectable(j.Abbreviation.ToString(), j.RowId == cndCfg.Arg)) continue;
+            // 顯示中文職業名，ImGui ID 沿用原本的英文簡稱。
+            if (!ImGui.Selectable($"{j.Name}###{j.Abbreviation}", j.RowId == cndCfg.Arg)) continue;
 
             cndCfg.Arg = j.RowId;
             QoLBar.Config.Save();
