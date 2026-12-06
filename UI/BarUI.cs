@@ -423,15 +423,23 @@ public class BarUI : IDisposable
         }
         else
         {
-            if (ImGui.GetWindowPos() != VectorPosition)
+            // 比例換算回像素會差 1（float 往返），只和 VectorPosition 比會每幀存檔；視窗真的動了才比。
+            var windowPos = ImGui.GetWindowPos();
+            if (windowPos != lastUndockedWindowPos)
             {
-                var newPos = ImGui.GetWindowPos() / UsableArea;
-                Config.Position[0] = newPos.X;
-                Config.Position[1] = newPos.Y;
-                QoLBar.Config.Save();
+                lastUndockedWindowPos = windowPos;
+                if (windowPos != VectorPosition)
+                {
+                    var newPos = windowPos / UsableArea;
+                    Config.Position[0] = newPos.X;
+                    Config.Position[1] = newPos.Y;
+                    QoLBar.Config.Save();
+                }
             }
         }
     }
+
+    private Vector2 lastUndockedWindowPos = new(float.NaN);
 
     private void DrawShortcuts()
     {
