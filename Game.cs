@@ -127,21 +127,18 @@ public unsafe class Game
         }
     }
 
-    // 契約：本檔每一個 [Signature] 成員與下面兩個巨集行數位址都可能沒解到（null／0），
+    // 契約：本檔每一個 [Signature] 成員、用到的 CS 成員函式位址與下面兩個巨集行數位址都可能沒解到（null／0），
     // 插件照常載入，只停掉用到它的那一項；每個呼叫點、解參點都要先判。
 
-    // Command Execution
-    public delegate void ProcessChatBoxDelegate(UIModule* uiModule, nint message, nint unused, byte a4);
-    [Signature("48 89 5C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 48 8B F2 48 8B F9 45 84 C9", Fallibility = Fallibility.Fallible)]
-    public static ProcessChatBoxDelegate ProcessChatBox;
+    // Command Execution（CS UIModule.ProcessChatBoxEntry，特徵碼與原本自帶的那條相同）
+    public static bool ProcessChatBoxAvailable => UIModule.MemberFunctionPointers.ProcessChatBoxEntry != null;
 
     public delegate int GetCommandHandlerDelegate(RaptureShellModule* raptureShellModule, nint message, nint unused);
     [Signature("E8 ?? ?? ?? ?? 66 89 06 66 85 C0", Fallibility = Fallibility.Fallible)]
     public static GetCommandHandlerDelegate GetCommandHandler;
 
-    // Macro Execution
+    // Macro Execution（hook 在 CS RaptureShellModule.ExecuteMacro；位址為 0 就不建 hook）
     public delegate void ExecuteMacroDelegate(RaptureShellModule* raptureShellModule, nint macro);
-    [Signature("E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 48 8D 4E ?? 49 8B D6", Fallibility = Fallibility.Fallible)]
     public static Hook<ExecuteMacroDelegate>? ExecuteMacroHook;
     // 與上面的 uiModule 等同理：每次存取重查，不跨幀保存指標。
     public static RaptureShellModule* raptureShellModule => RaptureShellModule.Instance();
@@ -205,6 +202,10 @@ public unsafe class Game
         // TODO change back to static whenever support is added
         //SignatureHelper.Initialise(typeof(Game));
         DalamudApi.GameInteropProvider.InitializeFromAttributes(new Game());
+
+        var executeMacro = (nint)RaptureShellModule.MemberFunctionPointers.ExecuteMacro;
+        if (executeMacro != nint.Zero)
+            ExecuteMacroHook = DalamudApi.GameInteropProvider.HookFromAddress<ExecuteMacroDelegate>(executeMacro, ExecuteMacroDetour);
 
         ResolveMacroLineSites();
 
@@ -291,7 +292,7 @@ public unsafe class Game
     // 載入時每項印一次，寫給看 log 的人：少了哪個遊戲函式、停掉哪一項。
     private static void LogUnresolved()
     {
-        if (ProcessChatBox == null)
+        if (!ProcessChatBoxAvailable)
             DalamudApi.LogWarning("[改版防護] 找不到「送出指令」的遊戲函式（特徵碼對不上）：快捷列按鈕與快捷鍵的指令送不出去（按下時會在聊天視窗提示）；列的顯示、//m 巨集、//i 道具不受影響。");
         if (GetCommandHandler == null)
             DalamudApi.LogWarning("[改版防護] 找不到「查詢指令種類」的遊戲函式（特徵碼對不上）：聊天發言類指令不再排隊間隔送出，超過 15 行的巨集停用；其餘指令照常。");
@@ -463,7 +464,7 @@ public unsafe class Game
 
     public static void ExecuteCommand(string command, bool chat = false)
     {
-        if (ProcessChatBox == null)
+        if (!ProcessChatBoxAvailable)
         {
             // 一顆按鈕可以有很多行指令，提示每 5 秒最多一次。
             var now = Environment.TickCount64;
@@ -493,7 +494,7 @@ public unsafe class Game
                 if (ui == null)
                     throw new InvalidOperationException("UIModule is unavailable.");
 
-                ProcessChatBox(ui, stringPtr, nint.Zero, 0);
+                ui->ProcessChatBoxEntry((Utf8String*)stringPtr, 0, false);
             }
             else
                 chatQueue.Enqueue(command);
