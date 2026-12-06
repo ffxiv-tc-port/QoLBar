@@ -171,6 +171,7 @@ public class QoLBar : IDalamudPlugin
         if (!pluginReady) return;
 
         Config.DoTimedBackup();
+        IPC.DrainPendingImports(ui);
         Game.ReadyCommand();
         Game.ShowPendingNotices();
         Keybind.Run();

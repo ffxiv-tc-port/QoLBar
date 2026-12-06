@@ -574,7 +574,9 @@ public static class ConditionManager
         QoLBar.Config.CndSetCfgs.Insert(to, set);
         QoLBar.Config.Save();
 
-        IPC.MovedConditionSetProvider.SendMessage(from, to);
+        // 訂閱端擲例外會直接丟回這裡（在設定視窗的 Draw 裡），所以自己接住。
+        try { IPC.MovedConditionSetProvider.SendMessage(from, to); }
+        catch (Exception e) { DalamudApi.LogError("[IPC] QoLBar.MovedConditionSet subscriber failed", e); }
     }
 
     public static void RemoveConditionSet(int i)
@@ -604,7 +606,8 @@ public static class ConditionManager
         QoLBar.Config.CndSetCfgs.RemoveAt(i);
         QoLBar.Config.Save();
 
-        IPC.RemovedConditionSetProvider.SendMessage(i);
+        try { IPC.RemovedConditionSetProvider.SendMessage(i); }
+        catch (Exception e) { DalamudApi.LogError("[IPC] QoLBar.RemovedConditionSet subscriber failed", e); }
     }
 
     public static void ShiftCondition(CndSetCfg set, CndCfg cndCfg, bool increment)

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Concurrent;
 using Dalamud.Plugin.Ipc;
 
 namespace QoLBar;
@@ -19,13 +21,38 @@ public static class IPC
     {
         GetVersionProvider.RegisterFunc(() => QoLBar.Config.PluginVersion);
         GetIPCVersionProvider.RegisterFunc(() => IPCVersion);
-        ImportBarProvider.RegisterAction(import => QoLBar.Plugin.ui.ImportBar(import));
+        ImportBarProvider.RegisterAction(QueueImport);
         // 🔴 這兩個端點跑在呼叫端外掛的執行緒上，所以一律只讀 framework 執行緒每幀發布的
         // 不可變快照 —— 不走訪 Config.CndSetCfgs（framework 執行緒會增刪它），
         // 也不呼叫 ConditionManager.CheckConditionSet（那會寫四個裸字典，並在呼叫端的
         // 執行緒上執行帶原生記憶體讀取的 ICondition.Check）。詳見 ConditionSetSnapshot。
         GetConditionSetsProvider.RegisterFunc(ConditionManager.GetConditionSetNamesForIpc);
         CheckConditionSetProvider.RegisterFunc(ConditionManager.CheckConditionSetForIpc);
+    }
+
+    // ImportBar 跑在呼叫端的執行緒上：這裡只排隊，由 framework 執行緒在 Update 取出匯入（會改列清單、存檔）。
+    private static readonly ConcurrentQueue<string> pendingImports = new();
+    private const int MaxPendingImports = 16;
+
+    private static void QueueImport(string import)
+    {
+        if (string.IsNullOrEmpty(import)) return;
+        if (pendingImports.Count >= MaxPendingImports)
+        {
+            DalamudApi.LogWarning($"[IPC] QoLBar.ImportBar ignored: {MaxPendingImports} imports are already waiting.");
+            return;
+        }
+        pendingImports.Enqueue(import);
+    }
+
+    /// <summary>framework 執行緒每幀呼叫。</summary>
+    public static void DrainPendingImports(PluginUI ui)
+    {
+        while (pendingImports.TryDequeue(out var import))
+        {
+            try { ui.ImportBar(import); }
+            catch (Exception e) { DalamudApi.LogError("[IPC] QoLBar.ImportBar failed", e); }
+        }
     }
 
     public static void Dispose()
