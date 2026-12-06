@@ -162,11 +162,9 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
         DalamudApi.Framework.Update += UpdateLoad;
     }
 
-    // Seems to cause a nvwgf2umx.dll crash (System Access Violation Exception) if used async.
-    // CreateFromImageAsync's texture upload isn't safe to issue from a ThreadPool thread while the render thread
-    // drives the same D3D11 device context (unlike CreateFromRaw, used by LoadTextureWrapSquare). So only the disk
-    // read is offloaded to a background thread; the CreateFromImageAsync().Result call is marshalled back onto the
-    // framework thread (RunOnFrameworkThread is the documented way to synchronously wait on such a task).
+    // CreateFromImageAsync 的解碼與建貼圖都在 Dalamud 載入器自己的背景工作上跑，與呼叫端執行緒無關；
+    // 排回 framework 執行緒只決定由誰在 .Result 上等（每張自訂圖示一次），不是執行緒安全的要求。
+    // 上游註解說的 nvwgf2umx.dll 當機原因不明，刻意維持現行寫法、不改成非同步。
     private void LoadImage(int iconSlot, string path)
     {
         // Mirrors LoadTextureWrap: set a null placeholder immediately so TryGetValue won't
