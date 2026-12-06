@@ -147,7 +147,9 @@ public static class ConfigEditorUI
 
             unsafe
             {
-                if (ImGui.InputTextMultiline("Command".Loc() + "##Input", ref sh.Command, 65535, new Vector2(0, height), ImGuiInputTextFlags.CallbackAlways, GetCursorPosCallback) && editing)
+                // 打字時只改記憶體，離開輸入框才存檔（卸載時也會存）。
+                ImGui.InputTextMultiline("Command".Loc() + "##Input", ref sh.Command, 65535, new Vector2(0, height), ImGuiInputTextFlags.CallbackAlways, GetCursorPosCallback);
+                if (ImGui.IsItemDeactivatedAfterEdit() && editing)
                     QoLBar.Config.Save();
             }
             AddRightClickPrivateUsePopup(ref sh.Command);

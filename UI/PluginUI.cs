@@ -392,8 +392,7 @@ public class PluginUI : IDisposable
         if (!string.IsNullOrEmpty(path))
         {
             var i = 0;
-            var directory = new DirectoryInfo(path);
-            foreach (var file in directory.GetFiles())
+            foreach (var file in GetBackupFiles(path))
             {
                 if (file.Extension == ".json")
                 {
@@ -641,8 +640,25 @@ public class PluginUI : IDisposable
             QoLBar.PrintError("Bar \"??\" does not exist.".Loc(name));
     }
 
+    // 備份分頁開著時不每幀列目錄：建立／刪除後立刻重列，其餘每 2 秒重列（看得到外部改動）。
+    private FileInfo[] backupFiles;
+    private string backupFilesPath;
+    private float backupFilesTime;
+
+    private FileInfo[] GetBackupFiles(string path)
+    {
+        if (backupFiles == null || backupFilesPath != path || QoLBar.RunTime - backupFilesTime > 2)
+        {
+            backupFiles = new DirectoryInfo(path).GetFiles();
+            backupFilesPath = path;
+            backupFilesTime = QoLBar.RunTime;
+        }
+        return backupFiles;
+    }
+
     private void BackupFile(FileInfo file, string name = "", bool overwrite = false)
     {
+        backupFiles = null;
         try
         {
             if (file.Extension != ".json")
@@ -663,6 +679,7 @@ public class PluginUI : IDisposable
 
     private void DeleteFile(FileInfo file)
     {
+        backupFiles = null;
         try
         {
             if (file.Extension != ".json")
