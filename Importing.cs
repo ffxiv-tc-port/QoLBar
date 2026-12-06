@@ -71,12 +71,12 @@ public class QoLSerializer : DefaultSerializationBinder
         [vector4Type] = vector4ShortName
     };
 
+    // 契約：匯入字串只能建出上表的型別；表外一律擲（Newtonsoft 會包成 JsonSerializationException）。
     public override Type BindToType(string assemblyName, string typeName)
     {
-        if (types.ContainsKey(typeName))
-            return types[typeName];
-        else
-            return base.BindToType(assemblyName, typeName);
+        if (types.TryGetValue(typeName, out var type))
+            return type;
+        throw new JsonSerializationException($"Type '{typeName}' is not a QoL Bar type.");
     }
 
     public override void BindToName(Type serializedType, out string assemblyName, out string typeName)
@@ -224,12 +224,25 @@ public static class Importing
         return Convert.ToBase64String(ms.ToArray());
     }
 
+    // 解壓後的上限：示範列約 9 KB，正常匯出遠小於此；超過就當成壞字串。
+    public const int MaxDecompressedBytes = 8 * 1024 * 1024;
+
     public static string DecompressString(string s)
     {
         var data = Convert.FromBase64String(s);
         using var ms = new MemoryStream(data);
         using var gs = new GZipStream(ms, CompressionMode.Decompress);
-        using var r = new StreamReader(gs);
+        using var output = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = gs.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (output.Length + read > MaxDecompressedBytes)
+                throw new InvalidDataException($"Import string expands beyond {MaxDecompressedBytes} bytes.");
+            output.Write(buffer, 0, read);
+        }
+        output.Position = 0;
+        using var r = new StreamReader(output);
         return r.ReadToEnd();
     }
 
