@@ -669,31 +669,4 @@ public class BarUI : IDisposable
         foreach (var ui in children)
             ui.Dispose();
     }
-
-    private void DEBUG()
-    {
-        var (min, max) = CalculateRevealPosition();
-        ImGui.GetForegroundDrawList().AddRect(min, max, 0xFF0000FF); // Reveal position area
-
-        switch (Config.DockSide)
-        {
-            case BarDock.Top:
-                max.Y = Math.Max(Math.Max(max.Y - barSize.Y * (1 - Config.RevealAreaScale), min.Y + 1), GetHidePosition().Y + 1);
-                break;
-            case BarDock.Left:
-                max.X = Math.Max(Math.Max(max.X - barSize.X * (1 - Config.RevealAreaScale), min.X + 1), GetHidePosition().X + 1);
-                break;
-            case BarDock.Bottom:
-                min.Y = Math.Min(Math.Min(min.Y + barSize.Y * (1 - Config.RevealAreaScale), max.Y - 1), GetHidePosition().Y - 1);
-                break;
-            case BarDock.Right:
-                min.X = Math.Min(Math.Min(min.X + barSize.X * (1 - Config.RevealAreaScale), max.X - 1), GetHidePosition().X - 1);
-                break;
-        }
-
-        ImGui.GetForegroundDrawList().AddRect(min, max, 0xFF00FF00); // Mouse reveal area
-        //ImGui.GetForegroundDrawList().AddRect(_min, _max, 0xFFFF0000); // Unused
-        ImGui.GetForegroundDrawList().AddCircleFilled(revealPos, 5, 0xFFFFFF00); // Reveal position
-        ImGui.GetForegroundDrawList().AddCircleFilled(GetHidePosition(), 5, 0xFFFF00FF); // Hide position
-    }
 }

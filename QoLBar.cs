@@ -200,7 +200,6 @@ public class QoLBar : IDalamudPlugin
         if (Math.Abs(BarTextScale - fontBuiltScale) > 0.01f)
             SetupFont();
 
-        Config.DrawUpdateWindow();
         ui.Draw();
     }
 

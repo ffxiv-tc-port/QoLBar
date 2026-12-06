@@ -921,20 +921,7 @@ public class ShortcutUI : IDisposable
     {
         var ret = false;
         var hasArgs = !string.IsNullOrEmpty(args);
-
-        TextureDictionary texd = null;
-        if (hasArgs)
-        {
-            if (args.Contains("l"))
-                texd = QoLBar.textureDictionaryLR;
-            else if (args.Contains("h"))
-                texd = QoLBar.textureDictionaryHR;
-        }
-
-        texd ??= QoLBar.TextureDictionary;
-
-        if (hasArgs && args.Contains("g"))
-            texd = (texd == QoLBar.textureDictionaryLR) ? QoLBar.textureDictionaryGSLR : QoLBar.textureDictionaryGSHR;
+        var texd = TextureDictionary.ForIconArgs(args);
 
         var tex = texd[icon];
         if (tex == null)

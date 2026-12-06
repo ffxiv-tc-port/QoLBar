@@ -80,6 +80,27 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
 
     private static string GetIconPath(uint icon, string language, bool hr) => string.Format(IconFileFormat, icon / 1000, language, icon, hr ? "_hr1" : string.Empty);
 
+    /// <summary>圖示參數對應的貼圖字典：l＝低解析、h＝高解析（都沒有＝照設定）、g＝灰階。</summary>
+    public static TextureDictionary ForIconArgs(string args)
+    {
+        var hasArgs = !string.IsNullOrEmpty(args);
+
+        TextureDictionary texd = null;
+        if (hasArgs)
+        {
+            if (args.Contains("l"))
+                texd = QoLBar.textureDictionaryLR;
+            else if (args.Contains("h"))
+                texd = QoLBar.textureDictionaryHR;
+        }
+
+        texd ??= QoLBar.TextureDictionary;
+
+        if (hasArgs && args.Contains("g"))
+            texd = (texd == QoLBar.textureDictionaryLR) ? QoLBar.textureDictionaryGSLR : QoLBar.textureDictionaryGSHR;
+        return texd;
+    }
+
     // 有語言版本的圖示在台服 sqpack 只放在 tc/；取圖與存在判斷共用這一份順序。
     private static readonly string[] IconLanguageFolders = { string.Empty, "tc/", "en/" };
 

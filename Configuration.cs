@@ -154,9 +154,6 @@ public class Configuration : IPluginConfiguration
     [JsonIgnore] private static FileInfo timedConfig;
     [JsonIgnore] public static FileInfo ConfigFile => DalamudApi.PluginInterface.ConfigFile;
 
-    [JsonIgnore] private static bool displayUpdateWindow = false;
-    [JsonIgnore] private static bool updateWindowAgree = false;
-
     [JsonIgnore] private static float lastSave = -1;
 
     public string GetVersion() => PluginVersion;
@@ -168,16 +165,6 @@ public class Configuration : IPluginConfiguration
     }
 
     public bool CheckVersion() => PluginVersion == Assembly.GetExecutingAssembly().GetName().Version?.ToString();
-
-    public void CheckDisplayUpdateWindow()
-    {
-        if (!string.IsNullOrEmpty(PrevPluginVersion))
-        {
-            //var v = new Version(PrevPluginVersion);
-            //if (new Version("1.3.2.0") >= v)
-            //    displayUpdateWindow = true;
-        }
-    }
 
     public void Initialize()
     {
@@ -282,7 +269,6 @@ public class Configuration : IPluginConfiguration
 
             UpdateVersion();
             Save();
-            CheckDisplayUpdateWindow();
             DeleteIconCache();
             lastSave = -1;
         }
@@ -351,57 +337,4 @@ public class Configuration : IPluginConfiguration
     }
 
     public void DeleteIconCache() { try { iconCache.Delete(); } catch { } }
-
-    public void DrawUpdateWindow()
-    {
-        if (!displayUpdateWindow) return;
-        var window = ImGuiHelpers.MainViewport.Size;
-        ImGui.SetNextWindowPos(new System.Numerics.Vector2(window.X / 2, window.Y / 2), ImGuiCond.Appearing, new System.Numerics.Vector2(0.5f));
-        ImGui.SetNextWindowSize(new System.Numerics.Vector2(550, 280) * ImGuiEx.UiScale);
-        ImGui.Begin("QoL Bar Updated!".Loc(), ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings);
-        ImGui.TextWrapped(("QoL Bar has a new feature where categories may now run commands like a normal shortcut, " +
-                          "this may cause problems for people who were using the plugin BEFORE JANUARY 4TH, due to " +
-                          "the command setting being used for tooltips. Please verify that you understand the risks " +
-                          "and that YOU MAY ACCIDENTALLY SEND CHAT MESSAGES WHEN CLICKING CATEGORIES. Additionally, " +
-                          "YOU MAY DELETE ALL COMMANDS FROM ALL CATEGORIES AFTERWARDS if you are worried. Selecting " +
-                          "YES will remove EVERY command from EVERY category in your config, note that this has no " +
-                          "real downside if you have not started to utilize this feature. Selecting NO will close this " +
-                          "popup permanently, you may also change your mind after selecting YES if you restore the " +
-                          "version backup from the config, please be aware that old configs will possibly contain " +
-                          "commands again if you do reload one of them.").Loc());
-        ImGui.Spacing();
-        ImGui.Spacing();
-        ImGui.Checkbox("I UNDERSTAND".Loc(), ref updateWindowAgree);
-        if (updateWindowAgree)
-        {
-            ImGui.Spacing();
-            ImGui.Spacing();
-            if (ImGui.Button("YES, DELETE THEM".Loc()))
-            {
-                static void DeleteRecursive(ShCfg sh)
-                {
-                    if (sh.Type == ShCfg.ShortcutType.Category)
-                    {
-                        sh.Command = string.Empty;
-                        if (sh.SubList != null)
-                        {
-                            foreach (var sh2 in sh.SubList)
-                                DeleteRecursive(sh2);
-                        }
-                    }
-                }
-                foreach (var bar in BarCfgs)
-                {
-                    foreach (var sh in bar.ShortcutList)
-                        DeleteRecursive(sh);
-                }
-                Save();
-                displayUpdateWindow = false;
-            }
-            ImGui.SameLine();
-            if (ImGui.Button("NO, I AM FINE".Loc()))
-                displayUpdateWindow = false;
-        }
-        ImGui.End();
-    }
 }
