@@ -760,7 +760,7 @@ public static class ImGuiPie
             }
             else
             {
-                ImGui.End();
+                // BeginPopup 回 false 時 ImGui 已經自己 EndPopup 過，這裡再 End 一次＝多彈一層視窗。
                 ImGui.PopStyleColor(2);
                 ImGui.PopStyleVar(2);
             }

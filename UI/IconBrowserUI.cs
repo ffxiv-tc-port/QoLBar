@@ -283,45 +283,50 @@ public static class IconBrowserUI
 
         var iconSize = new Vector2(_iconSize);
         var settings = new ImGuiEx.IconSettings { size = iconSize };
-        while (clipper.Step())
+        // 迴圈裡擲例外時 clipper 與子視窗也要收尾（UiBuilder.Draw 的處理器不會替我們回收 ImGui 堆疊）。
+        try
         {
-            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+            while (clipper.Step())
             {
-                var start = row * _columns;
-                var end = Math.Min(start + _columns, cache.Count);
-                for (int i = start; i < end; i++)
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
                 {
-                    var icon = cache[i];
-                    ShortcutUI.DrawIcon(icon, settings, _useLowQuality ? "ln" : "n");
-                    if (ImGui.IsItemClicked())
+                    var start = row * _columns;
+                    var end = Math.Min(start + _columns, cache.Count);
+                    for (int i = start; i < end; i++)
                     {
-                        doPasteIcon = true;
-                        pasteIcon = icon;
-                        ImGui.SetClipboardText($"::{icon}");
-                    }
-
-                    if (ImGui.IsItemHovered())
-                    {
-                        var tex = QoLBar.TextureDictionary[icon];
-                        if (!ImGui.IsMouseDown(ImGuiMouseButton.Right))
-                            ImGui.SetTooltip($"{icon}");
-                        else if (tex != null && tex.Handle != nint.Zero)
+                        var icon = cache[i];
+                        ShortcutUI.DrawIcon(icon, settings, _useLowQuality ? "ln" : "n");
+                        if (ImGui.IsItemClicked())
                         {
-                            ImGui.BeginTooltip();
-                            ImGui.Image(tex.Handle, new Vector2(700 * ImGuiHelpers.GlobalScale));
-                            ImGui.EndTooltip();
+                            doPasteIcon = true;
+                            pasteIcon = icon;
+                            ImGui.SetClipboardText($"::{icon}");
                         }
+
+                        if (ImGui.IsItemHovered())
+                        {
+                            var tex = QoLBar.TextureDictionary[icon];
+                            if (!ImGui.IsMouseDown(ImGuiMouseButton.Right))
+                                ImGui.SetTooltip($"{icon}");
+                            else if (tex != null && tex.Handle != nint.Zero)
+                            {
+                                ImGui.BeginTooltip();
+                                ImGui.Image(tex.Handle, new Vector2(700 * ImGuiHelpers.GlobalScale));
+                                ImGui.EndTooltip();
+                            }
+                        }
+                        if (_i % _columns != _columns - 1)
+                            ImGui.SameLine();
+                        _i++;
                     }
-                    if (_i % _columns != _columns - 1)
-                        ImGui.SameLine();
-                    _i++;
                 }
             }
         }
-
-        clipper.Destroy();
-
-        ImGui.EndChild();
+        finally
+        {
+            clipper.Destroy();
+            ImGui.EndChild();
+        }
     }
 
     private static void BuildTabCache()
