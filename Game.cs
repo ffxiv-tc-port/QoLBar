@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using Dalamud.Hooking;
 using Dalamud.Utility.Signatures;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -339,9 +340,21 @@ public unsafe class Game
     {
         foreach (var c in command.Split('\n'))
         {
-            if (!string.IsNullOrEmpty(c))
-                commandQueue.Enqueue(c[..Math.Min(c.Length, maxCommandLength)]);
+            var line = c.Replace("\r", string.Empty);
+            if (!string.IsNullOrEmpty(line))
+                commandQueue.Enqueue(TruncateCommand(line));
         }
+    }
+
+    private const int maxCommandBytes = 500;
+
+    // 兩個上限都要守：巨集單句的字數上限（maxCommandLength）與聊天框的 500 位元組（UTF-8，中文會先撞到）；不切開代理字組。
+    private static string TruncateCommand(string line)
+    {
+        var length = Math.Min(line.Length, maxCommandLength);
+        while (length > 0 && (char.IsHighSurrogate(line[length - 1]) || Encoding.UTF8.GetByteCount(line.AsSpan(0, length)) > maxCommandBytes))
+            length--;
+        return line[..length];
     }
 
     private static void RunCommandQueue()
@@ -492,6 +505,9 @@ public unsafe class Game
 
     public static bool IsChatSendCommand(string command)
     {
+        // 不以斜線開頭＝直接發言，不必問遊戲（含空格時拿第一個字去查會被當成「非發言」）。
+        if (!command.StartsWith("/")) return true;
+
         var split = command.IndexOf(' ');
         if (split < 1) return split == 0 || !command.StartsWith("/");
 
