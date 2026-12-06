@@ -354,7 +354,8 @@ public unsafe class Game
             if (command.StartsWith("//"))
             {
                 command = command[2..].ToLower();
-                switch (command[0])
+                // 整行只有 "//" 當註解。
+                switch (command.Length > 0 ? command[0] : ' ')
                 {
                     case 'm': // Execute Macro
                         try
@@ -409,10 +410,11 @@ public unsafe class Game
                     case 'i': // Item
                         if (!macroMode)
                         {
-                            if (uint.TryParse(command[2..], out var id))
+                            var item = command.Length > 2 ? command[2..] : string.Empty;
+                            if (uint.TryParse(item, out var id))
                                 UseItem(id);
                             else
-                                UseItem(command[2..]);
+                                UseItem(item);
                         }
                         else
                         {

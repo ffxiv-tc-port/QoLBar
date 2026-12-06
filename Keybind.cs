@@ -318,6 +318,9 @@ public static class Keybind
 
     private static int GetBaseHotkey(int hotkey) => hotkey & ~modifierMask;
 
+    /// <summary>0＝沒有熱鍵；其餘的基底鍵碼必須能索引 256 格的鍵盤狀態。</summary>
+    public static bool IsValidHotkey(int hotkey) => hotkey == 0 || hotkey > 0 && GetBaseHotkey(hotkey) is > 0 and < 256;
+
     public static bool IsHotkeyHeld(int hotkey, bool blockGame)
     {
         if (Disabled) return false;
@@ -377,6 +380,7 @@ public static class Keybind
         {
             var config = sh.Config;
             var key = GetBaseHotkey(config.Hotkey);
+            if (key is <= 0 or >= 256) continue;
             var state = keyStates[key];
             var onUp = conflictingHotkeys.Contains(config.Hotkey);
             var activated = IsHotkeyActivated(key, onUp) && (!onUp || !state.wasShortHeld) && (key | modifiers) == config.Hotkey;

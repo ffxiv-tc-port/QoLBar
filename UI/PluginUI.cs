@@ -519,10 +519,21 @@ public class PluginUI : IDisposable
         Keybind.DrawDebug();
     }
 
+    // 不變式：BarCfgs 與 bars 一一對齊。BarUI 建不起來就拿掉剛加的設定、不存檔。
     private void AddBar(BarCfg bar)
     {
         QoLBar.Config.BarCfgs.Add(bar);
-        bars.Add(new BarUI(bars.Count));
+        try
+        {
+            bars.Add(new BarUI(bars.Count));
+        }
+        catch (Exception e)
+        {
+            QoLBar.Config.BarCfgs.RemoveAt(QoLBar.Config.BarCfgs.Count - 1);
+            DalamudApi.LogError("Failed to add bar", e);
+            QoLBar.PrintError("Failed to add the bar: ??".Loc(e.Message));
+            return;
+        }
         QoLBar.Config.Save();
     }
 

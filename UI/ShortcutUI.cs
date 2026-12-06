@@ -48,7 +48,7 @@ public class ShortcutUI : IDisposable
     private bool IsConfigPopupOpen() => QoLBar.Plugin.ui.IsConfigPopupOpen();
     private void SetConfigPopupOpen() => QoLBar.Plugin.ui.SetConfigPopupOpen();
 
-    public ShortcutUI DisplayedUI => (Config.Type == ShortcutType.Category && Config.Mode != ShortcutMode.Default && children.Count > 0) ? children[Math.Min(Config._i, children.Count - 1)] : this;
+    public ShortcutUI DisplayedUI => (Config.Type == ShortcutType.Category && Config.Mode != ShortcutMode.Default && children.Count > 0) ? children[Math.Clamp(Config._i, 0, children.Count - 1)] : this;
 
     public ShortcutUI(BarUI bar)
     {
@@ -116,7 +116,7 @@ public class ShortcutUI : IDisposable
                     case ShortcutMode.Incremental:
                     {
                         var lines = command.Split('\n');
-                        command = lines[Math.Min(_i, lines.Length - 1)];
+                        command = lines[Math.Clamp(_i, 0, lines.Length - 1)];
                         Config._i = (_i + 1) % lines.Length;
                         QoLBar.Config.Save();
                         break;
@@ -124,7 +124,7 @@ public class ShortcutUI : IDisposable
                     case ShortcutMode.Random:
                     {
                         var lines = command.Split('\n');
-                        command = lines[Math.Min(_i, lines.Length - 1)];
+                        command = lines[Math.Clamp(_i, 0, lines.Length - 1)];
                         Config._i = (int)(QoLBar.FrameCount % lines.Length); // With this game's FPS drops? Completely random.
                         QoLBar.Config.Save();
                         break;

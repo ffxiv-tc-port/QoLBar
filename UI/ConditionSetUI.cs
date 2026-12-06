@@ -298,6 +298,8 @@ public static class ConditionSetUI
             if (i != 0)
             {
                 var _ = (int)cndCfg.Operator;
+                if ((uint)_ >= (uint)binaryOperators.Count)
+                    _ = 0;
                 ImGui.SetNextItemWidth(comboSize);
                 if (ImGui.BeginCombo("##Operator", binaryOperators[_], ImGuiComboFlags.NoArrowButton))
                 {
@@ -368,6 +370,17 @@ public static class ConditionSetUI
                 ImGui.TextUnformatted("  ¬");
                 ImGui.SetWindowFontScale(1);
                 ImGui.SetCursorPos(postCursorPos);
+            }
+
+            // 不認得的條件（別的版本匯出、手改設定）只顯示並可刪除，不畫分類與參數編輯器。
+            if (selectedCategory == null)
+            {
+                ImGui.TextDisabled("Unsupported condition: ??".Loc(cndCfg.ID));
+                ImGuiEx.SetItemTooltip("Right click the arrow button on the left to delete this condition.".Loc());
+                ImGui.NextColumn();
+                ImGui.NextColumn();
+                ImGui.PopID();
+                continue;
             }
 
             ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);

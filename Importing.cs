@@ -347,7 +347,21 @@ public static class Importing
             }
         }
 
-        if (imported != null)
+        if (imported != null && !TryPostProcess(imported, printError))
+            imported = null;
+
+        return new ImportInfo
+        {
+            bar = imported?.b2,
+            shortcut = imported?.s2,
+            conditionSet = imported?.cs
+        };
+    }
+
+    // 升級、正規化、移除不允許的條件與快捷鍵；任何一步擲例外＝整個匯入無效。
+    private static bool TryPostProcess(ExportInfo imported, bool printError)
+    {
+        try
         {
             Legacy.UpdateImport(imported);
 
@@ -355,6 +369,12 @@ public static class Importing
                 imported.b2 = imported.b1.Upgrade();
             else if (imported.s1 != null)
                 imported.s2 = imported.s1.Upgrade(new BarConfig(), false);
+
+            if (imported.b2 != null)
+                ImportNormalizer.Normalize(imported.b2);
+            if (imported.s2 != null)
+                ImportNormalizer.Normalize(imported.s2);
+            var unsupportedConditions = imported.cs != null ? ImportNormalizer.Normalize(imported.cs) : 0;
 
             var conditionRemoved = false;
             if (!allowImportConditions && imported.b2 != null)
@@ -413,15 +433,18 @@ public static class Importing
                     QoLBar.PrintEcho(msg.Loc("one or more hotkeys that were".Loc(), "Allow importing hotkeys".Loc()));
                 if (pieRemoved)
                     QoLBar.PrintEcho("It appears that this bar was meant to be used as a pie. You should add a hotkey to it by right clicking on the bar and clicking the \"Pie Hotkey\" input box.".Loc());
+                if (unsupportedConditions > 0)
+                    QoLBar.PrintEcho("This import contained ?? condition(s) not supported by this version of QoL Bar; they were removed.".Loc(unsupportedConditions));
             }
+            return true;
         }
-
-        return new ImportInfo
+        catch (Exception e)
         {
-            bar = imported?.b2,
-            shortcut = imported?.s2,
-            conditionSet = imported?.cs
-        };
+            DalamudApi.PluginLog?.Error(e, "Invalid import string!");
+            if (printError)
+                QoLBar.PrintError("Failed to import from clipboard! Import string does not contain an importable object.".Loc());
+            return false;
+        }
     }
 
     private static ExportInfo ImportLegacy(string import)

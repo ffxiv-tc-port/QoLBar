@@ -384,9 +384,13 @@ public static class ConditionManager
         }
     }
 
-    public static ICondition GetCondition(string id) => conditions.TryGetValue(id, out var condition) ? condition : null;
+    /// <summary>條件表建好了沒（<see cref="Initialize"/> 之前，任何 ID 都查不到）。</summary>
+    public static bool IsReady => conditions.Count > 0;
 
-    public static IConditionCategory GetConditionCategory(ICondition condition) => categoryMap[condition];
+    public static ICondition GetCondition(string id) => id != null && conditions.TryGetValue(id, out var condition) ? condition : null;
+
+    /// <summary>條件為 null 或沒有分類時回 null。</summary>
+    public static IConditionCategory GetConditionCategory(ICondition condition) => condition != null && categoryMap.TryGetValue(condition, out var category) ? category : null;
 
     public static IConditionCategory GetConditionCategory(string id) => GetConditionCategory(GetCondition(id));
 
