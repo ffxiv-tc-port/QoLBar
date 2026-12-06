@@ -375,15 +375,16 @@ public unsafe class Game
                                     if (macroModule == null || shell == null)
                                         throw new InvalidOperationException("RaptureMacroModule/RaptureShellModule is unavailable.");
 
+                                    // 走 detour：先把巨集行數改回遊戲的 15，否則會沿用上一個長巨集的行數。
                                     if (macro < 100)
                                     {
                                         fixed (void* ptr = &macroModule->Individual[macro])
-                                            ExecuteMacroHook.OriginalDisposeSafe(shell, (nint)ptr);
+                                            ExecuteMacroDetour(shell, (nint)ptr);
                                     }
                                     else
                                     {
                                         fixed (void* ptr = &macroModule->Shared[macro - 100])
-                                            ExecuteMacroHook.OriginalDisposeSafe(shell, (nint)ptr);
+                                            ExecuteMacroDetour(shell, (nint)ptr);
                                     }
                                 }
                                 else
