@@ -693,9 +693,10 @@ public class PluginUI : IDisposable
             ImGuiHelpers.ForceNextWindowMainViewport();
         QoLBar.Font.Pop();
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, defaultSpacing);
-        ImGuiEx.PushFontSize(QoLBar.DefaultFontSize);
+        // 右鍵彈窗跟 Dalamud 目前字級（＝倍率 1），與設定視窗開出的同一個彈窗一致；與「快捷列跟隨字型大小」開關無關。
+        ImGuiEx.PushFontScale(1);
         draw(state);
-        ImGuiEx.PopFontSize();
+        ImGuiEx.PopFontScale();
         ImGui.PopStyleVar();
         QoLBar.Font.Push();
     }
