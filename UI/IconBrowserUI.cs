@@ -375,7 +375,7 @@ public static class IconBrowserUI
         }
 
         // The on-disk cache is missing/empty (fresh install) or a rebuild was explicitly
-        // requested. This involves up to ~350,000 IconExists() calls (each up to 2x
+        // requested. This involves up to ~350,000 IconExists() calls (each up to 3x
         // DataManager.FileExists), so run it on a background thread instead of blocking the
         // main thread. _iconExistsCache is left null while this runs (see BuildTabCache for how
         // that's handled), and reassigned wholesale from the framework thread once done.

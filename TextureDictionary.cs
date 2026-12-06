@@ -80,27 +80,28 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
 
     private static string GetIconPath(uint icon, string language, bool hr) => string.Format(IconFileFormat, icon / 1000, language, icon, hr ? "_hr1" : string.Empty);
 
-    private static string GetIconPath(uint icon, ClientLanguage language, bool hr)
-    {
-        var languagePath = language switch
-        {
-            ClientLanguage.Japanese => "ja/",
-            ClientLanguage.English => "en/",
-            ClientLanguage.German => "de/",
-            ClientLanguage.French => "fr/",
-            _ => "en/"
-        };
+    // 有語言版本的圖示在台服 sqpack 只放在 tc/；取圖與存在判斷共用這一份順序。
+    private static readonly string[] IconLanguageFolders = { string.Empty, "tc/", "en/" };
 
-        return GetIconPath(icon, languagePath, hr);
+    private static TexFile GetIconTex(uint icon, bool hr)
+    {
+        foreach (var folder in IconLanguageFolders)
+        {
+            if (GetTex(GetIconPath(icon, folder, hr)) is { } tex)
+                return tex;
+        }
+        return null;
     }
 
-    private static TexFile GetIconTex(uint icon, bool hr) =>
-        GetTex(GetIconPath(icon, string.Empty, hr))
-        ?? GetTex(GetIconPath(icon, DalamudApi.DataManager.Language, hr));
-
-    public static bool IconExists(uint icon) =>
-        DalamudApi.DataManager.FileExists(GetIconPath(icon, "", false))
-        || DalamudApi.DataManager.FileExists(GetIconPath(icon, "en/", false));
+    public static bool IconExists(uint icon)
+    {
+        foreach (var folder in IconLanguageFolders)
+        {
+            if (DalamudApi.DataManager.FileExists(GetIconPath(icon, folder, false)))
+                return true;
+        }
+        return false;
+    }
 
     private IDalamudTextureWrap LoadTextureWrapSquare(TexFile tex)
     {
