@@ -16,7 +16,17 @@ public static class ImGuiEx
     public static void SetItemTooltip(string s, ImGuiHoveredFlags flags = ImGuiHoveredFlags.None)
     {
         if (ImGui.IsItemHovered(flags))
-            ImGui.SetTooltip(s);
+            SetTooltip(s);
+    }
+
+    // 與 ImGui.SetTooltip 同樣「後者蓋掉前者」，只多了依字級在 35 個字高處換行。
+    public static void SetTooltip(string s)
+    {
+        ImGuiP.BeginTooltipEx(ImGuiTooltipFlags.OverridePreviousTooltip, ImGuiWindowFlags.None);
+        ImGui.PushTextWrapPos(ImGui.GetFontSize() * 35f);
+        ImGui.TextUnformatted(s);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
     }
 
     // Why is this not a basic feature of ImGui...

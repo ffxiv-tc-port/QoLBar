@@ -565,7 +565,7 @@ public class BarUI : IDisposable
                 ImGui.SetClipboardText(Importing.ExportBar(Config, false));
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
+                ImGuiEx.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
                                  "Right click to export with every setting (Longer string, doesn't change).").Loc());
 
                 if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))

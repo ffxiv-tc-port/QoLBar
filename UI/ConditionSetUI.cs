@@ -284,7 +284,7 @@ public static class ConditionSetUI
 
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip("Right click this button to delete this condition!".Loc());
+                ImGuiEx.SetTooltip("Right click this button to delete this condition!".Loc());
 
                 if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
                 {

@@ -191,7 +191,7 @@ public class PluginUI : IDisposable
                 ImGui.SetClipboardText(ExportBar(i, false));
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
+                ImGuiEx.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
                                  "Right click to export with every setting (Longer string, doesn't change).").Loc());
 
                 if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
@@ -205,7 +205,7 @@ public class PluginUI : IDisposable
                     ConfigEditorUI.DisplayRightClickDeleteMessage();
                 if (ImGui.IsItemHovered())
                 {
-                    ImGui.SetTooltip("Right click this button to delete bar #??!".Loc(i + 1) +
+                    ImGuiEx.SetTooltip("Right click this button to delete bar #??!".Loc(i + 1) +
                                      (QoLBar.Config.ExportOnDelete ? "\nThe bar will be exported to clipboard first.".Loc() : ""));
 
                     if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
@@ -232,7 +232,7 @@ public class PluginUI : IDisposable
             ImportBar(ImGuiEx.TryGetClipboardText());
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip(("Import a bar from the clipboard, or import a single shortcut as a new bar.\n" +
+            ImGuiEx.SetTooltip(("Import a bar from the clipboard, or import a single shortcut as a new bar.\n" +
                              "Right click will add a demo bar that showcases various features.").Loc());
 
             if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
@@ -405,7 +405,7 @@ public class PluginUI : IDisposable
                     ImGui.SmallButton("Load".Loc());
                     if (ImGui.IsItemHovered())
                     {
-                        ImGui.SetTooltip("Double click this button to overwrite and\nreload the current config with ??".Loc(file.Name));
+                        ImGuiEx.SetTooltip("Double click this button to overwrite and\nreload the current config with ??".Loc(file.Name));
 
                         if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                             QoLBar.Config.LoadConfig(file);
@@ -416,7 +416,7 @@ public class PluginUI : IDisposable
                         ConfigEditorUI.DisplayRightClickDeleteMessage("Double right click to delete!");
                     if (ImGui.IsItemHovered())
                     {
-                        ImGui.SetTooltip("Double right click this button to delete ??".Loc(file.Name));
+                        ImGuiEx.SetTooltip("Double right click this button to delete ??".Loc(file.Name));
 
                         if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Right))
                             DeleteFile(file);

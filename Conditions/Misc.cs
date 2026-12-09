@@ -82,7 +82,7 @@ public static class MiscConditionHelpers
             regexInfo = "Minimum: ??\nMaximum: ??".Loc(minStr, maxStr) + " " + (minStr == maxStr ? "\nWarning: this will always be true!".Loc() : string.Empty);
         }
 
-        ImGui.SetTooltip(("Timespan should be formatted as \"XX:XX-XX:XX\" (24h) and may contain \"X\" wildcards.\n" +
+        ImGuiEx.SetTooltip(("Timespan should be formatted as \"XX:XX-XX:XX\" (24h) and may contain \"X\" wildcards.\n" +
                          "I.e \"XX:30-XX:10\" will return true for times such as 01:30, 13:54, and 21:09.\n" +
                          "The minimum time is inclusive, but the maximum is not.\n\n").Loc() +
                          regexInfo);
@@ -107,7 +107,7 @@ public static class MiscConditionHelpers
             QoLBar.Config.Save();
         }
 
-        ImGui.SetTooltip(("See \"/xldata ai\" to find the names of various windows.\n" +
+        ImGuiEx.SetTooltip(("See \"/xldata ai\" to find the names of various windows.\n" +
                          "Right click to set this to the currently focused UI addon's name.").Loc());
     }
 }

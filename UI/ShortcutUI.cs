@@ -572,7 +572,7 @@ public class ShortcutUI : IDisposable
         if (ImGui.IsItemHovered())
         {
             QoLBar.Font.Pop();
-            ImGui.SetTooltip(configOnly
+            ImGuiEx.SetTooltip(configOnly
                 ? "This plugin has no main interface, its settings will be opened instead.".Loc()
                 : "Open this plugin's interface.".Loc());
             QoLBar.Font.Push();
@@ -672,7 +672,7 @@ public class ShortcutUI : IDisposable
             ImGui.SetClipboardText(Importing.ExportShortcut(Config, false));
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
+            ImGuiEx.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
                              "Right click to export with every setting (Longer string, doesn't change).").Loc());
 
             if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
@@ -684,7 +684,7 @@ public class ShortcutUI : IDisposable
         //if (ImGui.IsItemClicked(1)) // Jesus christ I hate ImGui who made this function activate on PRESS AND NOT RELEASE??? THIS ISN'T A CLICK
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip("Right click this button to delete the shortcut!".Loc() +
+            ImGuiEx.SetTooltip("Right click this button to delete the shortcut!".Loc() +
                              (QoLBar.Config.ExportOnDelete ? "\nThe shortcut will be exported to clipboard first.".Loc() : ""));
 
             if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
