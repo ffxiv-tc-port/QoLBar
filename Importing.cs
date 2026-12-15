@@ -71,12 +71,12 @@ public class QoLSerializer : DefaultSerializationBinder
         [vector4Type] = vector4ShortName
     };
 
+    // 契約：匯入字串只能建出上表的型別；表外一律擲（Newtonsoft 會包成 JsonSerializationException）。
     public override Type BindToType(string assemblyName, string typeName)
     {
-        if (types.ContainsKey(typeName))
-            return types[typeName];
-        else
-            return base.BindToType(assemblyName, typeName);
+        if (types.TryGetValue(typeName, out var type))
+            return type;
+        throw new JsonSerializationException($"Type '{typeName}' is not a QoL Bar type.");
     }
 
     public override void BindToName(Type serializedType, out string assemblyName, out string typeName)
@@ -142,7 +142,7 @@ public static class Importing
 
     private static void CleanShortcut(ShCfg sh)
     {
-        if (sh.Type != ShCfg.ShortcutType.Category)
+        if (sh.Type is not ShCfg.ShortcutType.Category and not ShCfg.ShortcutType.PluginMenu)
         {
             sh.SubList = sh.GetDefaultValue(x => x.SubList);
             sh.CategoryColumns = sh.GetDefaultValue(x => x.CategoryColumns);
@@ -159,7 +159,16 @@ public static class Importing
         {
             if (sh.Mode != ShCfg.ShortcutMode.Default)
                 sh.Command = sh.GetDefaultValue(x => x.Command);
-            CleanShortcut(sh.SubList);
+            if (sh.SubList != null)
+                CleanShortcut(sh.SubList);
+        }
+
+        if (sh.Type == ShCfg.ShortcutType.PluginMenu)
+        {
+            // The plugin menu generates its contents at runtime and has no command
+            sh.SubList = sh.GetDefaultValue(x => x.SubList);
+            sh.Command = sh.GetDefaultValue(x => x.Command);
+            sh.Mode = sh.GetDefaultValue(x => x.Mode);
         }
 
         if (sh.Type == ShCfg.ShortcutType.Spacer)
@@ -215,12 +224,25 @@ public static class Importing
         return Convert.ToBase64String(ms.ToArray());
     }
 
+    // 解壓後的上限：示範列約 9 KB，正常匯出遠小於此；超過就當成壞字串。
+    public const int MaxDecompressedBytes = 8 * 1024 * 1024;
+
     public static string DecompressString(string s)
     {
         var data = Convert.FromBase64String(s);
         using var ms = new MemoryStream(data);
         using var gs = new GZipStream(ms, CompressionMode.Decompress);
-        using var r = new StreamReader(gs);
+        using var output = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = gs.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (output.Length + read > MaxDecompressedBytes)
+                throw new InvalidDataException($"Import string expands beyond {MaxDecompressedBytes} bytes.");
+            output.Write(buffer, 0, read);
+        }
+        output.Position = 0;
+        using var r = new StreamReader(output);
         return r.ReadToEnd();
     }
 
@@ -313,19 +335,33 @@ public static class Importing
                 switch (e)
                 {
                     case FormatException:
-                        QoLBar.PrintError("Failed to import from clipboard! Import string is invalid or incomplete.");
+                        QoLBar.PrintError("Failed to import from clipboard! Import string is invalid or incomplete.".Loc());
                         break;
                     case JsonSerializationException:
-                        QoLBar.PrintError("Failed to import from clipboard! Import string does not contain an importable object.");
+                        QoLBar.PrintError("Failed to import from clipboard! Import string does not contain an importable object.".Loc());
                         break;
                     default:
-                        QoLBar.PrintError($"Failed to import from clipboard!\n{e}");
+                        QoLBar.PrintError("Failed to import from clipboard!\n??".Loc(e));
                         break;
                 }
             }
         }
 
-        if (imported != null)
+        if (imported != null && !TryPostProcess(imported, printError))
+            imported = null;
+
+        return new ImportInfo
+        {
+            bar = imported?.b2,
+            shortcut = imported?.s2,
+            conditionSet = imported?.cs
+        };
+    }
+
+    // 升級、正規化、移除不允許的條件與快捷鍵；任何一步擲例外＝整個匯入無效。
+    private static bool TryPostProcess(ExportInfo imported, bool printError)
+    {
+        try
         {
             Legacy.UpdateImport(imported);
 
@@ -333,6 +369,12 @@ public static class Importing
                 imported.b2 = imported.b1.Upgrade();
             else if (imported.s1 != null)
                 imported.s2 = imported.s1.Upgrade(new BarConfig(), false);
+
+            if (imported.b2 != null)
+                ImportNormalizer.Normalize(imported.b2);
+            if (imported.s2 != null)
+                ImportNormalizer.Normalize(imported.s2);
+            var unsupportedConditions = imported.cs != null ? ImportNormalizer.Normalize(imported.cs) : 0;
 
             var conditionRemoved = false;
             if (!allowImportConditions && imported.b2 != null)
@@ -384,22 +426,25 @@ public static class Importing
 
             if (printError)
             {
-                var msg = "This import contained {0} automatically removed, please enable \"{1}\" inside the \"Settings\" tab on the plugin config and then try importing again if you did not intend to do this.";
+                var msg = "This import contained ?? automatically removed, please enable \"??\" inside the \"Settings\" tab on the plugin config and then try importing again if you did not intend to do this.";
                 if (conditionRemoved)
-                    QoLBar.PrintEcho(string.Format(msg, "a condition set that was", "Allow importing conditions"));
+                    QoLBar.PrintEcho(msg.Loc("a condition set that was".Loc(), "Allow importing conditions".Loc()));
                 if (hotkeyRemoved)
-                    QoLBar.PrintEcho(string.Format(msg, "one or more hotkeys that were", "Allow importing hotkeys"));
+                    QoLBar.PrintEcho(msg.Loc("one or more hotkeys that were".Loc(), "Allow importing hotkeys".Loc()));
                 if (pieRemoved)
-                    QoLBar.PrintEcho("It appears that this bar was meant to be used as a pie. You should add a hotkey to it by right clicking on the bar and clicking the \"Pie Hotkey\" input box.");
+                    QoLBar.PrintEcho("It appears that this bar was meant to be used as a pie. You should add a hotkey to it by right clicking on the bar and clicking the \"Pie Hotkey\" input box.".Loc());
+                if (unsupportedConditions > 0)
+                    QoLBar.PrintEcho("This import contained ?? condition(s) not supported by this version of QoL Bar; they were removed.".Loc(unsupportedConditions));
             }
+            return true;
         }
-
-        return new ImportInfo
+        catch (Exception e)
         {
-            bar = imported?.b2,
-            shortcut = imported?.s2,
-            conditionSet = imported?.cs
-        };
+            DalamudApi.PluginLog?.Error(e, "Invalid import string!");
+            if (printError)
+                QoLBar.PrintError("Failed to import from clipboard! Import string does not contain an importable object.".Loc());
+            return false;
+        }
     }
 
     private static ExportInfo ImportLegacy(string import)

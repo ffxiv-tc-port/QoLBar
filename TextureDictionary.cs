@@ -28,7 +28,7 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
     private int loadingTasks = 0;
     private readonly Queue<Task> loadingQueue = new();
     private readonly Stopwatch emptyStopwatch = new();
-    private static readonly IDalamudTextureWrap disposedTexture = DalamudApi.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(1, 1), [ 0 ]); // CreateEmpty seems to be bugged? returns a random image
+    private static readonly IDalamudTextureWrap disposedTexture = DalamudApi.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(1, 1), [ 0, 0, 0, 0 ]); // CreateEmpty seems to be bugged? returns a random image
     private readonly bool useHR = false;
     private readonly bool useGrayscale = false;
 
@@ -80,27 +80,49 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
 
     private static string GetIconPath(uint icon, string language, bool hr) => string.Format(IconFileFormat, icon / 1000, language, icon, hr ? "_hr1" : string.Empty);
 
-    private static string GetIconPath(uint icon, ClientLanguage language, bool hr)
+    /// <summary>圖示參數對應的貼圖字典：l＝低解析、h＝高解析（都沒有＝照設定）、g＝灰階。</summary>
+    public static TextureDictionary ForIconArgs(string args)
     {
-        var languagePath = language switch
-        {
-            ClientLanguage.Japanese => "ja/",
-            ClientLanguage.English => "en/",
-            ClientLanguage.German => "de/",
-            ClientLanguage.French => "fr/",
-            _ => "en/"
-        };
+        var hasArgs = !string.IsNullOrEmpty(args);
 
-        return GetIconPath(icon, languagePath, hr);
+        TextureDictionary texd = null;
+        if (hasArgs)
+        {
+            if (args.Contains("l"))
+                texd = QoLBar.textureDictionaryLR;
+            else if (args.Contains("h"))
+                texd = QoLBar.textureDictionaryHR;
+        }
+
+        texd ??= QoLBar.TextureDictionary;
+
+        if (hasArgs && args.Contains("g"))
+            texd = (texd == QoLBar.textureDictionaryLR) ? QoLBar.textureDictionaryGSLR : QoLBar.textureDictionaryGSHR;
+        return texd;
     }
 
-    private static TexFile GetIconTex(uint icon, bool hr) =>
-        GetTex(GetIconPath(icon, string.Empty, hr))
-        ?? GetTex(GetIconPath(icon, DalamudApi.DataManager.Language, hr));
+    // 有語言版本的圖示在台服 sqpack 只放在 tc/；取圖與存在判斷共用這一份順序。
+    private static readonly string[] IconLanguageFolders = { string.Empty, "tc/", "en/" };
 
-    public static bool IconExists(uint icon) =>
-        DalamudApi.DataManager.FileExists(GetIconPath(icon, "", false))
-        || DalamudApi.DataManager.FileExists(GetIconPath(icon, "en/", false));
+    private static TexFile GetIconTex(uint icon, bool hr)
+    {
+        foreach (var folder in IconLanguageFolders)
+        {
+            if (GetTex(GetIconPath(icon, folder, hr)) is { } tex)
+                return tex;
+        }
+        return null;
+    }
+
+    public static bool IconExists(uint icon)
+    {
+        foreach (var folder in IconLanguageFolders)
+        {
+            if (DalamudApi.DataManager.FileExists(GetIconPath(icon, folder, false)))
+                return true;
+        }
+        return false;
+    }
 
     private IDalamudTextureWrap LoadTextureWrapSquare(TexFile tex)
     {
@@ -161,21 +183,43 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
         DalamudApi.Framework.Update += UpdateLoad;
     }
 
-    // Seems to cause a nvwgf2umx.dll crash (System Access Violation Exception) if used async
-    private IDalamudTextureWrap LoadImage(int iconSlot, string path)
+    // CreateFromImageAsync 的解碼與建貼圖都在 Dalamud 載入器自己的背景工作上跑，與呼叫端執行緒無關；
+    // 排回 framework 執行緒只決定由誰在 .Result 上等（每張自訂圖示一次），不是執行緒安全的要求。
+    // 上游註解說的 nvwgf2umx.dll 當機原因不明，刻意維持現行寫法、不改成非同步。
+    private void LoadImage(int iconSlot, string path)
     {
-        try
-        {
-            var tex = DalamudApi.TextureProvider.CreateFromImageAsync(File.OpenRead(path)).Result;
-            this[iconSlot] = tex;
-            return tex;
-        }
-        catch (Exception e)
-        {
-            DalamudApi.LogError($"Failed to load user texture {path}:\n{e}");
-        }
+        // Mirrors LoadTextureWrap: set a null placeholder immediately so TryGetValue won't
+        // re-trigger LoadTexture (and thus another LoadImage/Task.Run) for this key every frame
+        // while the load is still in flight.
+        this[iconSlot] = null;
 
-        return this[iconSlot];
+        Task.Run(() =>
+        {
+            byte[] data;
+            try
+            {
+                data = File.ReadAllBytes(path);
+            }
+            catch (Exception e)
+            {
+                DalamudApi.LogError($"Failed to load user texture {path}:\n{e}");
+                return;
+            }
+
+            DalamudApi.Framework.RunOnFrameworkThread(() =>
+            {
+                try
+                {
+                    using var stream = new MemoryStream(data);
+                    var tex = DalamudApi.TextureProvider.CreateFromImageAsync(stream).Result;
+                    TryUpdate(iconSlot, tex, null);
+                }
+                catch (Exception e)
+                {
+                    DalamudApi.LogError($"Failed to load user texture {path}:\n{e}");
+                }
+            });
+        });
     }
 
     private void LoadTex(int iconSlot, string path) => LoadTextureWrap(iconSlot, () =>
@@ -196,8 +240,7 @@ public class TextureDictionary : ConcurrentDictionary<int, IDalamudTextureWrap>,
 
         if (k < 0 && userIcons.TryGetValue(k, out var path))
         {
-            tex = LoadImage(k, path);
-            return true;
+            LoadImage(k, path);
         }
         else if (textureOverrides.TryGetValue(k, out var texPath))
         {

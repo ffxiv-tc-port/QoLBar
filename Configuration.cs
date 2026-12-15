@@ -61,7 +61,8 @@ public class ShCfg
     {
         Command,
         Category,
-        Spacer
+        Spacer,
+        PluginMenu
     }
     public enum ShortcutMode
     {
@@ -138,6 +139,8 @@ public class Configuration : IPluginConfiguration
     public bool PiesReadjustMouse = false;
     public bool UsePenumbra = false;
     public float FontSize = QoLBar.DefaultFontSize;
+    // 預設關：開了會讓改過 Dalamud 字級或整體縮放的既有使用者，快捷列整個變大。
+    public bool FollowDalamudFontSize = false;
 
     public string PluginVersion = ".INITIAL";
     [JsonIgnore] public string PrevPluginVersion = string.Empty;
@@ -151,9 +154,6 @@ public class Configuration : IPluginConfiguration
     [JsonIgnore] private static FileInfo timedConfig;
     [JsonIgnore] public static FileInfo ConfigFile => DalamudApi.PluginInterface.ConfigFile;
 
-    [JsonIgnore] private static bool displayUpdateWindow = false;
-    [JsonIgnore] private static bool updateWindowAgree = false;
-
     [JsonIgnore] private static float lastSave = -1;
 
     public string GetVersion() => PluginVersion;
@@ -166,16 +166,6 @@ public class Configuration : IPluginConfiguration
 
     public bool CheckVersion() => PluginVersion == Assembly.GetExecutingAssembly().GetName().Version?.ToString();
 
-    public void CheckDisplayUpdateWindow()
-    {
-        if (!string.IsNullOrEmpty(PrevPluginVersion))
-        {
-            //var v = new Version(PrevPluginVersion);
-            //if (new Version("1.3.2.0") >= v)
-            //    displayUpdateWindow = true;
-        }
-    }
-
     public void Initialize()
     {
         if (ConfigFolder.Exists)
@@ -186,6 +176,11 @@ public class Configuration : IPluginConfiguration
             tempConfig = new FileInfo(backupFolder.FullName + "\\temp.json");
             timedConfig = new FileInfo(backupFolder.FullName + "\\timedBackup.json");
         }
+
+        BarCfgs ??= new();
+        BarCfgs.RemoveAll(bar => bar == null);
+        CndSetCfgs ??= new();
+        CndSetCfgs.RemoveAll(set => set == null);
 
 #pragma warning disable CS0612 // Type or member is obsolete
         if (PluginVersion != ".INITIAL")
@@ -208,6 +203,11 @@ public class Configuration : IPluginConfiguration
         }
 #pragma warning restore CS0612 // Type or member is obsolete
 
+        foreach (var bar in BarCfgs)
+            ImportNormalizer.Normalize(bar);
+        foreach (var set in CndSetCfgs)
+            ImportNormalizer.Normalize(set, keepUnknown: true);
+
         if (BarCfgs.Count < 1)
             FirstStart = true;
     }
@@ -229,7 +229,7 @@ public class Configuration : IPluginConfiguration
             else
             {
                 DalamudApi.LogError("Failed to save again :(");
-                QoLBar.PrintError("Error saving config, is something else writing to it?");
+                QoLBar.PrintError("Error saving config, is something else writing to it?".Loc());
             }
         }
     }
@@ -279,7 +279,6 @@ public class Configuration : IPluginConfiguration
 
             UpdateVersion();
             Save();
-            CheckDisplayUpdateWindow();
             DeleteIconCache();
             lastSave = -1;
         }
@@ -329,7 +328,13 @@ public class Configuration : IPluginConfiguration
             file.CopyTo(ConfigFile.FullName, true);
             QoLBar.Plugin.Reload();
         }
-        catch (Exception e) { DalamudApi.LogError("Failed to load config!", e); }
+        catch (Exception e)
+        {
+            DalamudApi.LogError("Failed to load config!", e);
+            QoLBar.PrintError("Failed to load: ??".Loc((e.InnerException ?? e).Message));
+            // Reload 失敗時沒有換掉目前的設定：寫回去，壞的備份才不會留在設定檔。
+            Save();
+        }
     }
 
     public void SaveIconCache(HashSet<int> cache)
@@ -348,57 +353,4 @@ public class Configuration : IPluginConfiguration
     }
 
     public void DeleteIconCache() { try { iconCache.Delete(); } catch { } }
-
-    public void DrawUpdateWindow()
-    {
-        if (!displayUpdateWindow) return;
-        var window = ImGuiHelpers.MainViewport.Size;
-        ImGui.SetNextWindowPos(new System.Numerics.Vector2(window.X / 2, window.Y / 2), ImGuiCond.Appearing, new System.Numerics.Vector2(0.5f));
-        ImGui.SetNextWindowSize(new System.Numerics.Vector2(550, 280) * ImGuiHelpers.GlobalScale);
-        ImGui.Begin("QoL Bar Updated!", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings);
-        ImGui.TextWrapped("QoL Bar has a new feature where categories may now run commands like a normal shortcut, " +
-                          "this may cause problems for people who were using the plugin BEFORE JANUARY 4TH, due to " +
-                          "the command setting being used for tooltips. Please verify that you understand the risks " +
-                          "and that YOU MAY ACCIDENTALLY SEND CHAT MESSAGES WHEN CLICKING CATEGORIES. Additionally, " +
-                          "YOU MAY DELETE ALL COMMANDS FROM ALL CATEGORIES AFTERWARDS if you are worried. Selecting " +
-                          "YES will remove EVERY command from EVERY category in your config, note that this has no " +
-                          "real downside if you have not started to utilize this feature. Selecting NO will close this " +
-                          "popup permanently, you may also change your mind after selecting YES if you restore the " +
-                          "version backup from the config, please be aware that old configs will possibly contain " +
-                          "commands again if you do reload one of them.");
-        ImGui.Spacing();
-        ImGui.Spacing();
-        ImGui.Checkbox("I UNDERSTAND", ref updateWindowAgree);
-        if (updateWindowAgree)
-        {
-            ImGui.Spacing();
-            ImGui.Spacing();
-            if (ImGui.Button("YES, DELETE THEM"))
-            {
-                static void DeleteRecursive(ShCfg sh)
-                {
-                    if (sh.Type == ShCfg.ShortcutType.Category)
-                    {
-                        sh.Command = string.Empty;
-                        if (sh.SubList != null)
-                        {
-                            foreach (var sh2 in sh.SubList)
-                                DeleteRecursive(sh2);
-                        }
-                    }
-                }
-                foreach (var bar in BarCfgs)
-                {
-                    foreach (var sh in bar.ShortcutList)
-                        DeleteRecursive(sh);
-                }
-                Save();
-                displayUpdateWindow = false;
-            }
-            ImGui.SameLine();
-            if (ImGui.Button("NO, I AM FINE"))
-                displayUpdateWindow = false;
-        }
-        ImGui.End();
-    }
 }

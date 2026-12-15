@@ -291,7 +291,7 @@ public class BarUI : IDisposable
             if (!IsDocked)
                 ImGuiEx.ShouldDrawInViewport(out _displayOutsideMain);
 
-            ImGuiEx.PushFontSize(QoLBar.DefaultFontSize * Config.Scale);
+            ImGuiEx.PushFontSize(QoLBar.DefaultFontSize * Config.Scale * QoLBar.BarTextScale);
 
             if (_mouseRevealed && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByPopup | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
                 Reveal();
@@ -305,7 +305,7 @@ public class BarUI : IDisposable
 
             CheckDrag();
 
-            PluginUI.DrawExternalWindow(() => DrawConfig(), IsDocked);
+            PluginUI.DrawExternalWindow(static bar => bar.DrawConfig(), this, IsDocked);
 
             SetupSize();
 
@@ -423,20 +423,28 @@ public class BarUI : IDisposable
         }
         else
         {
-            if (ImGui.GetWindowPos() != VectorPosition)
+            // 比例換算回像素會差 1（float 往返），只和 VectorPosition 比會每幀存檔；視窗真的動了才比。
+            var windowPos = ImGui.GetWindowPos();
+            if (windowPos != lastUndockedWindowPos)
             {
-                var newPos = ImGui.GetWindowPos() / UsableArea;
-                Config.Position[0] = newPos.X;
-                Config.Position[1] = newPos.Y;
-                QoLBar.Config.Save();
+                lastUndockedWindowPos = windowPos;
+                if (windowPos != VectorPosition)
+                {
+                    var newPos = windowPos / UsableArea;
+                    Config.Position[0] = newPos.X;
+                    Config.Position[1] = newPos.Y;
+                    QoLBar.Config.Save();
+                }
             }
         }
     }
 
+    private Vector2 lastUndockedWindowPos = new(float.NaN);
+
     private void DrawShortcuts()
     {
         var cols = Config.Columns;
-        var width = (float)Math.Round(Config.ButtonWidth * ImGuiHelpers.GlobalScale * Config.Scale);
+        var width = (float)Math.Round(Config.ButtonWidth * QoLBar.BarSizeScale * Config.Scale);
         for (int i = 0; i < children.Count; i++)
         {
             var ui = children[i];
@@ -457,11 +465,11 @@ public class BarUI : IDisposable
         {
             var height = ImGui.GetFontSize() + Style.FramePadding.Y * 2;
             ImGuiEx.PushFontScale(ImGuiEx.GetFontScale() * Config.FontScale);
-            if (ImGui.Button("+", new Vector2(Config.ButtonWidth * ImGuiHelpers.GlobalScale * Config.Scale, height)))
+            if (ImGui.Button("+", new Vector2(Config.ButtonWidth * QoLBar.BarSizeScale * Config.Scale, height)))
                 ImGui.OpenPopup("addShortcut");
             ImGuiEx.PopFontScale();
             QoLBar.Font.Pop();
-            ImGuiEx.SetItemTooltip("Add a new shortcut.\nRight click this (or the bar background) for options.\nRight click other shortcuts to edit them.", ImGuiHoveredFlags.AllowWhenBlockedByPopup);
+            ImGuiEx.SetItemTooltip("Add a new shortcut.\nRight click this (or the bar background) for options.\nRight click other shortcuts to edit them.".Loc(), ImGuiHoveredFlags.AllowWhenBlockedByPopup);
             QoLBar.Font.Push();
 
             var size = ImGui.GetItemRectMax() - ImGui.GetWindowPos();
@@ -472,7 +480,7 @@ public class BarUI : IDisposable
         if (IsHovered && ImGui.IsMouseReleased(ImGuiMouseButton.Right) && ImGui.GetIO().KeyShift)
             ImGui.OpenPopup("addShortcut");
 
-        PluginUI.DrawExternalWindow(() => ShortcutUI.DrawAddShortcut(this, null), IsDocked);
+        PluginUI.DrawExternalWindow(static bar => ShortcutUI.DrawAddShortcut(bar, null), this, IsDocked);
     }
 
     // TODO: rewrite this, preferably insert into ShortcutUI
@@ -536,13 +544,13 @@ public class BarUI : IDisposable
 
             if (ImGui.BeginTabBar("Config Tabs", ImGuiTabBarFlags.NoTooltip))
             {
-                if (ImGui.BeginTabItem("General"))
+                if (ImGui.BeginTabItem("General".Loc()))
                 {
                     ConfigEditorUI.EditBarGeneralOptions(this);
                     ImGui.EndTabItem();
                 }
 
-                if (ImGui.BeginTabItem("Style"))
+                if (ImGui.BeginTabItem("Style".Loc()))
                 {
                     ConfigEditorUI.EditBarStyleOptions(this);
                     ImGui.EndTabItem();
@@ -553,18 +561,18 @@ public class BarUI : IDisposable
 
             ImGui.Spacing();
             ImGui.Spacing();
-            if (ImGui.Button("Export"))
+            if (ImGui.Button("Export".Loc()))
                 ImGui.SetClipboardText(Importing.ExportBar(Config, false));
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip("Export to clipboard with minimal settings (May change with updates).\n" +
-                                 "Right click to export with every setting (Longer string, doesn't change).");
+                ImGuiEx.SetTooltip(("Export to clipboard with minimal settings (May change with updates).\n" +
+                                 "Right click to export with every setting (Longer string, doesn't change).").Loc());
 
                 if (ImGui.IsMouseReleased(ImGuiMouseButton.Right))
                     ImGui.SetClipboardText(Importing.ExportBar(Config, true));
             }
             ImGui.SameLine();
-            if (ImGui.Button("QoL Bar Config"))
+            if (ImGui.Button("QoL Bar Config".Loc()))
                 QoLBar.Plugin.ToggleConfig();
 
             ImGuiEx.ClampWindowPosToViewport();
@@ -660,32 +668,5 @@ public class BarUI : IDisposable
     {
         foreach (var ui in children)
             ui.Dispose();
-    }
-
-    private void DEBUG()
-    {
-        var (min, max) = CalculateRevealPosition();
-        ImGui.GetForegroundDrawList().AddRect(min, max, 0xFF0000FF); // Reveal position area
-
-        switch (Config.DockSide)
-        {
-            case BarDock.Top:
-                max.Y = Math.Max(Math.Max(max.Y - barSize.Y * (1 - Config.RevealAreaScale), min.Y + 1), GetHidePosition().Y + 1);
-                break;
-            case BarDock.Left:
-                max.X = Math.Max(Math.Max(max.X - barSize.X * (1 - Config.RevealAreaScale), min.X + 1), GetHidePosition().X + 1);
-                break;
-            case BarDock.Bottom:
-                min.Y = Math.Min(Math.Min(min.Y + barSize.Y * (1 - Config.RevealAreaScale), max.Y - 1), GetHidePosition().Y - 1);
-                break;
-            case BarDock.Right:
-                min.X = Math.Min(Math.Min(min.X + barSize.X * (1 - Config.RevealAreaScale), max.X - 1), GetHidePosition().X - 1);
-                break;
-        }
-
-        ImGui.GetForegroundDrawList().AddRect(min, max, 0xFF00FF00); // Mouse reveal area
-        //ImGui.GetForegroundDrawList().AddRect(_min, _max, 0xFFFF0000); // Unused
-        ImGui.GetForegroundDrawList().AddCircleFilled(revealPos, 5, 0xFFFFFF00); // Reveal position
-        ImGui.GetForegroundDrawList().AddCircleFilled(GetHidePosition(), 5, 0xFFFF00FF); // Hide position
     }
 }
