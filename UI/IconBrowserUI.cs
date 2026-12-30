@@ -30,7 +30,6 @@ public static class IconBrowserUI
     // reference from the main thread are safe without extra locking.
     private static volatile HashSet<int> _iconExistsCache;
     private static volatile bool _isBuildingCache = false;
-    public static bool IsBuildingCache => _isBuildingCache;
     private static readonly Dictionary<string, List<int>> _iconCache = new();
 
     public static void ToggleIconBrowser() => iconBrowserOpen = !iconBrowserOpen;

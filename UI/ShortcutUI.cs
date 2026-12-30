@@ -393,7 +393,8 @@ public class ShortcutUI : IDisposable
 
     // Bandaid until ImGui fucks off
     private bool _fuckImGui = false;
-    private void DrawCategory()
+    // 分類與插件選單共用的彈窗外框。回 true 時呼叫端畫完內容後必須呼叫 EndCategoryPopup。
+    private bool BeginCategoryPopup()
     {
         //parentBar.SetCategoryPosition(ImGuiCond.Appearing);
 
@@ -406,7 +407,7 @@ public class ShortcutUI : IDisposable
         if (!ImGui.BeginPopup("ShortcutCategory", (Config.CategoryNoBackground ? ImGuiWindowFlags.NoBackground : ImGuiWindowFlags.None) | ImGuiWindowFlags.NoMove))
         {
             wasCategoryHovered = false;
-            return;
+            return false;
         }
 
         ImGuiEx.PushFontSize(QoLBar.DefaultFontSize * Config.CategoryScale * QoLBar.BarTextScale);
@@ -431,6 +432,25 @@ public class ShortcutUI : IDisposable
             if (!wasCategoryHovered && (windowHovered || !isHovered && shortcuts.Any(sh => sh.isHovered)))
                 wasCategoryHovered = true;
         }
+
+        return true;
+    }
+
+    private void EndCategoryPopup()
+    {
+        ImGuiEx.ClampWindowPosToViewport();
+
+        if (Config.CategoryHoverClose && !isCategoryHovered)
+            ImGui.CloseCurrentPopup();
+
+        ImGuiEx.PopFontSize();
+
+        ImGui.EndPopup();
+    }
+
+    private void DrawCategory()
+    {
+        if (!BeginCategoryPopup()) return;
 
         var cols = Config.CategoryColumns;
         var width = (float)Math.Round(Config.CategoryWidth * QoLBar.BarSizeScale * Config.CategoryScale);
@@ -466,14 +486,7 @@ public class ShortcutUI : IDisposable
 
         PluginUI.DrawExternalWindow(static sh => DrawAddShortcut(null, sh), this, parentBar.IsDocked);
 
-        ImGuiEx.ClampWindowPosToViewport();
-
-        if (Config.CategoryHoverClose && !isCategoryHovered)
-            ImGui.CloseCurrentPopup();
-
-        ImGuiEx.PopFontSize();
-
-        ImGui.EndPopup();
+        EndCategoryPopup();
     }
 
     private static IEnumerable<(IExposedPlugin plugin, bool configOnly)> GetOpenablePlugins() =>
@@ -485,40 +498,7 @@ public class ShortcutUI : IDisposable
 
     private void DrawPluginMenu()
     {
-        if (_fuckImGui)
-        {
-            parentBar.SetCategoryPosition(ImGuiCond.Always);
-            _fuckImGui = false;
-        }
-
-        if (!ImGui.BeginPopup("ShortcutCategory", (Config.CategoryNoBackground ? ImGuiWindowFlags.NoBackground : ImGuiWindowFlags.None) | ImGuiWindowFlags.NoMove))
-        {
-            wasCategoryHovered = false;
-            return;
-        }
-
-        ImGuiEx.PushFontSize(QoLBar.DefaultFontSize * Config.CategoryScale * QoLBar.BarTextScale);
-
-        if (ImGui.IsWindowAppearing())
-            _fuckImGui = true;
-
-        parentBar.Reveal();
-
-        if (ImGui.IsWindowHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right) && !ImGui.IsAnyItemHovered())
-            ImGui.OpenPopup("editShortcut");
-
-        // Dupe code but only cause ImGui sucks
-        PluginUI.DrawExternalWindow(static sh => sh.DrawConfig(sh.Config.Name.Contains("::")), this, parentBar.IsDocked);
-
-        var windowHovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem | ImGuiHoveredFlags.ChildWindows);
-        isCategoryHovered = windowHovered || !wasCategoryHovered || ImGui.IsPopupOpen(default, ImGuiPopupFlags.AnyPopupId);
-
-        if (Config.CategoryHoverClose)
-        {
-            var shortcuts = parent?.children ?? parentBar.children;
-            if (!wasCategoryHovered && (windowHovered || !isHovered && shortcuts.Any(sh => sh.isHovered)))
-                wasCategoryHovered = true;
-        }
+        if (!BeginCategoryPopup()) return;
 
         var cols = Config.CategoryColumns;
         var width = (float)Math.Round(Config.CategoryWidth * QoLBar.BarSizeScale * Config.CategoryScale);
@@ -541,14 +521,7 @@ public class ShortcutUI : IDisposable
         if (drawn == 0)
             ImGui.TextUnformatted("No plugins available.".Loc());
 
-        ImGuiEx.ClampWindowPosToViewport();
-
-        if (Config.CategoryHoverClose && !isCategoryHovered)
-            ImGui.CloseCurrentPopup();
-
-        ImGuiEx.PopFontSize();
-
-        ImGui.EndPopup();
+        EndCategoryPopup();
     }
 
     private void DrawPluginButton(IExposedPlugin plugin, bool configOnly, Vector2 size)
