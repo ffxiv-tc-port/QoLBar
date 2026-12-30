@@ -180,17 +180,13 @@ public class QoLBar : IDalamudPlugin
         Keybind.SetupHotkeys(ui.bars);
         ConditionManager.UpdateCache();
 
-        // 把這一幀已經算好的條件組結果發布成不可變快照，給 IPC 端點讀（它們跑在呼叫端外掛的
-        // 執行緒上）。刻意放在 UpdateCache() 之後；除了 IPC 預熱之外不主動評估條件組 —— 詳見
-        // ConditionManager.PublishSnapshot 的說明。
+        // 給 IPC 端點讀的快照；刻意放在 UpdateCache() 之後。
         ConditionManager.PublishSnapshot();
     }
 
     private void Draw()
     {
-        // 把這一幀的 ImGui 狀態抄一份，給非繪製執行緒的路徑讀（見 ImGuiEx 的「繪製執行緒的
-        // ImGui 狀態快取」一節）。刻意放在最前面，也刻意放在 pluginReady 的早退之前 ——
-        // 別的外掛可以在 pluginReady 之前就呼叫 IPC 端點。
+        // 刻意在 pluginReady 早退之前：別的插件在就緒前就可能呼叫 IPC，要讀這份 ImGui 狀態快取。
         ImGuiEx.UpdateFrameCache();
 
         if (_addUserIcons)
@@ -294,24 +290,10 @@ public class QoLBar : IDalamudPlugin
 
     /// <summary>把一則已經組好的訊息排進佇列，並要求在 framework 執行緒上排乾。</summary>
     /// <remarks>
-    /// 🔴 <b>為什麼要排到 framework 執行緒才送出</b>：本 pin 的 <c>ChatGui.Print</c>／<c>PrintError</c> 只是把項目放進一個
-    /// <b>沒有任何同步</b>的 <c>Queue&lt;XivChatEntry&gt;</c>，而 framework 執行緒同時在取；從別的執行緒呼叫
-    /// ⇒ <b>失敗形式不是「訊息晚一點出現」而是那個佇列本身壞掉</b>，受害的是所有插件的聊天輸出。
-    /// <para>
-    /// 🔴 本插件絕大多數呼叫點都在 framework 執行緒上，<b>唯一的例外是 IPC 端點 <c>QoLBar.ImportBar</c></b>
-    /// （跑在呼叫端插件的執行緒上）：匯入失敗訊息、「已自動移除條件／快捷鍵」提示與存檔失敗訊息都從那裡可達。
-    /// </para>
-    /// <para>
-    /// 📌 <c>IFramework.RunOnFrameworkThread</c> 在<b>已經是</b> framework 執行緒時就地同步執行，指令與 UI 那些路徑不受影響。
-    /// </para>
-    /// <para>
-    /// 🔑 <b>為什麼還要自己排一個佇列</b>：Dalamud 的 <c>ThreadBoundTaskScheduler</c> <b>不保證先進先出</b>，
-    /// 把每一次 <c>Print</c> 各自包成一個排程工作的話，一次連印的幾行順序會亂。
-    /// 一般訊息與錯誤訊息刻意共用同一條佇列，這樣兩者之間的先後也維持原樣。
-    /// </para>
-    /// <para>
-    /// 📌 訊息內容<b>在呼叫端的執行緒上就組好了</b>，排隊的只是「送出」這個動作。
-    /// </para>
+    /// 🔴 <c>ChatGui.Print</c> 寫的是沒有同步的佇列，從別的執行緒呼叫會弄壞所有插件的聊天輸出；
+    /// 本插件唯一不在 framework 執行緒的呼叫來源是 IPC 端點 <c>QoLBar.ImportBar</c>。
+    /// 已經在 framework 執行緒時 <c>RunOnFrameworkThread</c> 就地執行。自己排佇列是因為
+    /// <c>ThreadBoundTaskScheduler</c> 不保序：連印的幾行（含一般與錯誤訊息之間）要維持呼叫順序。
     /// </remarks>
     private static void QueueForFramework(string message, bool isError)
     {

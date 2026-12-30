@@ -53,40 +53,24 @@ public static class ImGuiEx
 
     #region 繪製執行緒的 ImGui 狀態快取
 
-    // 🔴 為什麼需要這一區：IPC 端點 QoLBar.ImportBar 跑在「呼叫端插件的執行緒」上，而它可達的
-    // Legacy.BarConfig.Upgrade／Legacy.Shortcut.Upgrade 需要字型大小與 MainViewport 的大小；從別的執行緒直接讀 ImGui 狀態
-    // ＝與繪製執行緒並行，拿到的可能是撕裂或半更新的值。
-    // 正解＝繪製路徑每幀把要用的值抄一份下來，非繪製路徑只讀這份快取。
-    // 📌 刻意不快取 ImGuiHelpers.GlobalScale：那是 Dalamud 自己的 static float 屬性，不是 ImGui 呼叫。
+    // 🔴 IPC 端點 QoLBar.ImportBar 跑在呼叫端插件的執行緒上，可達的 Legacy.*.Upgrade 要用字型與視窗大小；
+    // 不可從別的執行緒讀 ImGui 狀態 ⇒ 繪製路徑每幀抄一份，非繪製路徑只讀這份快取。
+    // ImGuiHelpers.GlobalScale 是 Dalamud 的 static 屬性、不是 ImGui 呼叫，刻意不快取。
 
-    // volatile 是為了不讓 JIT 把讀取提到迴圈外／快取進暫存器；三個欄位各自是 4 bytes，
-    // 讀寫本身在 .NET 上就是原子的（不會讀到半個 float）。
+    // 各欄位 4 bytes、讀寫本身原子；volatile 只為了不讓 JIT 把讀取快取進暫存器。
     private static volatile float frameFontSize;
     private static volatile float frameViewportWidth;
     private static volatile float frameViewportHeight;
     private static volatile bool frameCacheFallbackLogged;
 
-    /// <summary>
-    /// 還沒畫過任何一幀就有人透過 IPC 匯入時，<see cref="FrameFontSize"/> 回傳的值。
-    /// 取本外掛自己的 <see cref="QoLBar.DefaultFontSize"/>（17），因為 Dalamud 預設字型就是 17px；
-    /// ImGui 自己的預設 13f 在這裡反而不符合實際會畫出來的樣子。
-    /// </summary>
+    /// <summary>還沒畫過任何一幀就有人透過 IPC 匯入時 <see cref="FrameFontSize"/> 的回傳值（Dalamud 預設字型 17px）。</summary>
     public const float FallbackFontSize = QoLBar.DefaultFontSize;
 
-    /// <summary>
-    /// <see cref="FrameMainViewportSize"/> 的保底值（用途同 <see cref="FallbackFontSize"/>）。這個純粹是猜的（1920x1080），
-    /// 只有「外掛剛載入、ImGui 還沒畫過任何一幀，而別的外掛就已經呼叫 ImportBar」才會用到。
-    /// 真的走到時會寫一行 Information 進 log。
-    /// </summary>
+    /// <summary><see cref="FrameMainViewportSize"/> 的保底值（猜的）；走到時寫一行 Information。</summary>
     public static readonly Vector2 FallbackMainViewportSize = new(1920, 1080);
 
-    /// <summary>每幀由 <c>QoLBar.Draw</c>（UiBuilder.Draw 回呼）在 ImGui 幀內呼叫。</summary>
-    /// <remarks>
-    /// 📌 取樣點刻意放在 <c>QoLBar.Draw</c> 的最前面：那裡沒有推任何自訂字型
-    /// （<c>QoLBar.Font.Push</c>／<c>PushFontSize</c> 都發生在 BarUI／ShortcutUI 更裡層），
-    /// 與原本唯一會在繪製路徑上呼叫 <c>Legacy.Upgrade</c> 的地方
-    /// （設定視窗 Bar Manager 分頁的 Import 按鈕）看到的字型狀態相同。
-    /// </remarks>
+    /// <summary>每幀由 <c>QoLBar.Draw</c> 在 ImGui 幀內呼叫。</summary>
+    /// <remarks>刻意放在 <c>QoLBar.Draw</c> 最前面：那裡還沒推自訂字型，字型狀態與設定視窗的匯入鈕相同。</remarks>
     public static void UpdateFrameCache()
     {
         frameFontSize = ImGui.GetFontSize();
@@ -147,16 +131,10 @@ public static class ImGuiEx
                            + "An imported legacy bar may end up slightly offset - please report this if you see it.");
     }
 
-    /// <summary>
-    /// <c>ImGui.ColorConvertFloat4ToU32</c> 的等價實作（純數學，不碰 ImGui context）。
-    /// </summary>
+    /// <summary><c>ImGui.ColorConvertFloat4ToU32</c> 的等價實作（純數學，不碰 ImGui context）。</summary>
     /// <remarks>
-    /// 逐項對照 cimgui 的 <c>ColorConvertFloat4ToU32</c>：各分量 <c>IM_F32_TO_INT8_SAT</c> 之後依 R=0／G=8／B=16／A=24 位移
-    /// （非 BGRA 分支；<c>IMGUI_USE_BGRA_PACKED_COLOR</c> 沒有定義）。
-    /// <para>
-    /// ⚠️ 輸入是 NaN 時兩邊會不一致（C++ 那邊是 UB，C# 的 float→int 轉換給 0）。
-    /// 這裡刻意不特別處理，維持與原本相同的「未定義」語意。
-    /// </para>
+    /// 照 cimgui 非 BGRA 分支：各分量 <c>IM_F32_TO_INT8_SAT</c> 後依 R=0／G=8／B=16／A=24 位移。
+    /// NaN 刻意不處理（C++ 那邊本來就是未定義）。
     /// </remarks>
     public static uint PackColorFloat4ToU32(Vector4 color)
         => F32ToInt8Sat(color.X)

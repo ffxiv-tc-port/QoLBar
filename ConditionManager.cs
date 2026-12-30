@@ -47,18 +47,11 @@ public interface IConditionSetPreset
     public CndSetCfg Generate();
 }
 
-/// <summary>
-/// 條件組評估結果的<b>不可變快照</b>，由 framework 執行緒每幀發布、任何執行緒都可以安全讀。
-/// </summary>
+/// <summary>條件組評估結果的不可變快照：framework 執行緒每幀發布，任何執行緒都可以讀。</summary>
 /// <remarks>
-/// 🔴 IPC 端點 <c>QoLBar.CheckConditionSet</c> 跑在<b>呼叫端插件的執行緒</b>上，不可以直接呼叫
-/// <see cref="ConditionManager.CheckConditionSet(int)"/>：那會①寫 <c>conditionCache</c>／<c>conditionSetCache</c>／
-/// <c>debugSteps</c>／<c>lockedSets</c> 四個裸容器，而 framework 執行緒每幀也在改同一批 ⇒ <b>字典本身壞掉</b>；
-/// ②在呼叫端的執行緒上執行 <c>ICondition.Check</c>，裡面有<b>原生遊戲記憶體讀取</b> ⇒ <c>try/catch</c> 攔不到的 AccessViolation；
-/// ③讀 <c>QoLBar.Config.CndSetCfgs</c> 這個 <c>List&lt;T&gt;</c>，而它會在 framework 執行緒上被增刪。
-/// <para>
-/// 📌 快照<b>只複製已經算好的結果</b>；唯一會主動求值的是「最近被 IPC 問過的條件組」的預熱（在 framework 執行緒上）。
-/// </para>
+/// 🔴 IPC 端點跑在呼叫端插件的執行緒上，不可直接呼叫 <see cref="ConditionManager.CheckConditionSet(int)"/>：
+/// 那會寫 framework 執行緒同時在改的四個裸容器、在呼叫端執行緒做原生讀取（AVE 攔不到）、走訪會被增刪的
+/// <c>QoLBar.Config.CndSetCfgs</c>。快照只複製已算好的結果；唯一主動求值的是 IPC 預熱（在 framework 執行緒上）。
 /// </remarks>
 public sealed class ConditionSetSnapshot
 {
@@ -139,57 +132,40 @@ public static class ConditionManager
 
     // 「最近有人透過 IPC 問過第 i 組」→ 上次被問的 Environment.TickCount64。
     // 🔴 寫入端是 IPC 呼叫端的執行緒、讀取與清除端是 framework 執行緒 ⇒ 必須是 ConcurrentDictionary。
-    // 上限只是防呆：呼叫端若一直丟不存在的索引，這張表也不會無限長；超過上限就不再收新的鍵
-    // （ContainsKey/Count/索引指派三步不是原子的，所以實際筆數可能短暫略高於上限，無害）。
+    // 上限只是防呆（檢查與寫入不是原子的，筆數可能短暫略超，無害）。
     private static readonly ConcurrentDictionary<int, long> ipcWarmRequests = new();
     private const long IpcWarmTtlMs = 5_000;
     private const int MaxIpcWarmEntries = 64;
 
-    // 快照裡的一格若比這個秒數更舊就當成 Unknown。
-    // 🔑 必須遠大於 CheckConditionSet 自己的 0.1 秒求值 TTL：被任何列參照的條件組每幀都會經由 BarUI.IsVisible
-    // 走一次 CheckConditionSet，time 至少每 0.1 秒更新一次，不會因為這道閘門變成 Unknown。
-    // 它擋的是預熱停止之後那一格凍在最後算出來的值：消費端幾分鐘後再問會拿到一個很舊卻看起來正常的答案。
-    // 有了它，預熱停止約一秒後那一格回到 Unknown ⇒ 回 false ＋ Information。
+    // 快照裡的一格若比這個秒數更舊就當成 Unknown，擋的是預熱停止後凍住的舊答案。
+    // 🔑 必須遠大於 CheckConditionSet 的 0.1 秒求值 TTL：被列參照的條件組每 0.1 秒至少更新一次。
     private const float SnapshotStaleSeconds = 1.0f;
 
-    // 上一次清理時看到的條件組數量。conditionSetCache／debugSteps 的鍵是 CndSetCfg 的
-    // 參考，條件組從設定裡刪掉之後那些鍵會永遠留著（UpdateCache 只清 conditionCache）。
+    // 上一次清理時看到的條件組數量（見 PruneConditionSetCaches）。
     private static int lastPrunedSetCount = -1;
 
     /// <summary>目前已發布的快照。<b>任何執行緒都可以讀。</b></summary>
     public static ConditionSetSnapshot Snapshot => Volatile.Read(ref publishedSnapshot);
 
-    /// <summary>
-    /// framework 執行緒每幀在 <see cref="UpdateCache"/> 之後呼叫，把「這一幀已經算好的」
-    /// 條件組結果與名稱發布成一份不可變快照。
-    /// </summary>
+    /// <summary>framework 執行緒每幀在 <see cref="UpdateCache"/> 之後呼叫，把這一幀已算好的結果與名稱發布成快照。</summary>
     /// <remarks>
-    /// 🔴 <b>刻意只複製 <c>conditionSetCache</c> 裡現成的值</b>，除了最近被 IPC 問過的那幾組（預熱）之外不主動評估條件組。
-    /// 主動評估會讓「沒有任何列參照的條件組」也每幀跑一遍 <c>ICondition.Check</c>
-    /// （裡面有原生讀取與 <c>ResolvePlaceholder</c> 呼叫），那是白花的每幀成本，
-    /// 而且會改變既有的求值時機。代價是<b>從來沒被評估過的條件組在快照裡是 Unknown</b>，
-    /// IPC 端點對它回 <see langword="false"/> —— 見 <see cref="CheckConditionSetForIpc"/>。
-    /// <para>
-    /// 📌 內容沒變就不換物件，所以常見情況<b>零配置</b>；換的時候才複製一份新陣列。
-    /// </para>
+    /// 🔴 刻意只複製 <c>conditionSetCache</c> 裡現成的值、除預熱外不主動評估：否則沒有列參照的條件組也要每幀跑
+    /// <c>ICondition.Check</c>（原生讀取），並改變既有求值時機。代價是沒評估過的組在快照裡是 Unknown（IPC 回 false）。
+    /// 內容沒變就不換物件（常見情況零配置）。
     /// </remarks>
     public static void PublishSnapshot()
     {
         var sets = QoLBar.Config.CndSetCfgs;
         var n = sets.Count;
 
-        // 條件組被刪掉時，把 conditionSetCache／debugSteps 裡指向它的鍵清掉。
-        // 🔑 刻意不每幀走訪：只有「數量變了」或「快取筆數多於現有條件組數」才做一次差集。
-        //    後者是為了涵蓋「同一格內刪一個又加一個」與 Reload() 換掉整個 Config 物件之後
-        //    數量剛好相同的情況 —— 那時快取裡會同時有新舊兩批鍵，Count 一定大於 n。
+        // 🔑 刻意不每幀走訪：數量變了，或快取筆數多於條件組數（刪一個又加一個、Reload 換掉整份設定）才清。
         if (n != lastPrunedSetCount || conditionSetCache.Count > n)
         {
             lastPrunedSetCount = n;
             PruneConditionSetCaches(sets);
         }
 
-        // 先把「最近被 IPC 問過」的條件組在這條（安全的）執行緒上算一次，結果會落進
-        // conditionSetCache，下面建快照時就抄得到。
+        // 預熱的結果落進 conditionSetCache，下面建快照時就抄得到。
         WarmIpcRequestedSets(sets, n);
 
         if (snapshotStates.Length != n)
@@ -217,18 +193,9 @@ public static class ConditionManager
 
     /// <summary>把 <c>conditionSetCache</c>／<c>debugSteps</c> 裡「已經不在設定裡」的條件組清掉。</summary>
     /// <remarks>
-    /// 🔴 兩張表的鍵都是 <see cref="CndSetCfg"/> 的<b>參考</b>（該型別沒有覆寫 Equals），
-    /// 而 <see cref="UpdateCache"/> 只清 <c>conditionCache</c> ⇒ 使用者刪掉一個條件組之後，
-    /// 指向它的那一筆會永遠留著，把已經沒人用的設定物件也一起吊住。
-    /// <para>
-    /// 📌 <b>只在條件組集合真的變動時才呼叫</b>（見 <see cref="PublishSnapshot"/> 的觸發條件），
-    /// 所以這支不是每幀成本。
-    /// </para>
-    /// <para>
-    /// 📌 <c>lockedSets</c> 刻意不清：它只在 <see cref="CheckConditionSet(CndSetCfg)"/> 執行期間
-    /// 有內容（遞迴條件組的循環偵測），進出成對，而這支不可能在它的執行期間被呼叫。
-    /// 在那裡動它反而會破壞循環偵測。
-    /// </para>
+    /// 兩張表的鍵是 <see cref="CndSetCfg"/> 的參考，而 <see cref="UpdateCache"/> 只清 <c>conditionCache</c>：
+    /// 不清的話刪掉的條件組會永遠留著。只在條件組集合變動時呼叫（不是每幀成本）。
+    /// <c>lockedSets</c> 刻意不清：它只在 <see cref="CheckConditionSet(CndSetCfg)"/> 執行期間有內容、進出成對，動它會破壞循環偵測。
     /// </remarks>
     private static void PruneConditionSetCaches(List<CndSetCfg> sets)
     {
@@ -245,15 +212,11 @@ public static class ConditionManager
                 debugSteps.Remove(key);
     }
 
-    /// <summary>
-    /// 在 framework 執行緒上評估「最近 <see cref="IpcWarmTtlMs"/> 毫秒內被 IPC 問過」的條件組。
-    /// </summary>
+    /// <summary>在 framework 執行緒上評估最近 <see cref="IpcWarmTtlMs"/> 毫秒內被 IPC 問過的條件組。</summary>
     /// <remarks>
-    /// 🔑 讓「沒有任何列參照、只有別的插件在問」的條件組也拿得到真答案：第一次查詢 miss 並登記需求，
-    /// 下一幀這裡把它算出來，第二次查詢起就是真答案。
-    /// 🔴 求值刻意放在<b>這條執行緒</b>：<c>ICondition.Check</c> 裡有原生指標解參。
-    /// 📌 沒有另設每幀上限：能進到這張表的鍵最多 <see cref="MaxIpcWarmEntries"/> 個，而且逾時就被清掉；
-    /// 被列參照的條件組在 <see cref="CheckConditionSet(CndSetCfg)"/> 的 0.1 秒求值 TTL 內只是一次字典命中。
+    /// 讓只有別的插件在問的條件組也拿得到真答案：第一次查詢 miss 並登記，下一幀算出，之後就是真答案。
+    /// 🔴 求值刻意放在這條執行緒（<c>ICondition.Check</c> 有原生指標解參）。不另設每幀上限：鍵最多
+    /// <see cref="MaxIpcWarmEntries"/> 個且逾時即清，被列參照的組在 0.1 秒 TTL 內只是一次字典命中。
     /// </remarks>
     private static void WarmIpcRequestedSets(List<CndSetCfg> sets, int n)
     {
@@ -277,18 +240,12 @@ public static class ConditionManager
 
     /// <summary>IPC 端點 <c>QoLBar.CheckConditionSet</c> 的實作。<b>跑在呼叫端外掛的執行緒上。</b></summary>
     /// <remarks>
-    /// 🔴 這裡<b>只讀快照</b>：不評估、不寫任何共用容器、不碰 <c>QoLBar.Config.CndSetCfgs</c>、
-    /// 不呼叫任何 <c>ICondition.Check</c>（那裡面有原生記憶體讀取）。端點的簽章與同步語意不變
-    /// —— 一樣是「立刻回答」。
-    /// <para>
-    /// ⚠️ 快照裡沒有這一組（＝這一幀之前還沒有人評估過它，通常表示沒有任何列參照它）時回 <see langword="false"/>，
-    /// 與「索引不存在」同值，並寫一則節流過的 Information；登記預熱之後下一幀起就是真答案。
-    /// </para>
+    /// 🔴 只讀快照：不評估、不寫共用容器、不碰 <c>QoLBar.Config.CndSetCfgs</c>、不呼叫 <c>ICondition.Check</c>。
+    /// 快照裡沒有這一組時回 <see langword="false"/>（與索引不存在同值）並寫節流過的 Information；登記預熱後下一幀起是真答案。
     /// </remarks>
     public static bool CheckConditionSetForIpc(int i)
     {
-        // 登記「有人在問這一組」。framework 執行緒下一幀會把它算出來（見 WarmIpcRequestedSets），
-        // 所以只有第一次查詢會 miss。這裡刻意不做任何求值。
+        // 只登記，求值交給下一幀的 WarmIpcRequestedSets。
         RegisterIpcWarmRequest(i);
 
         var snapshot = Snapshot;
@@ -307,14 +264,10 @@ public static class ConditionManager
     }
 
     /// <summary>IPC 端點 <c>QoLBar.GetConditionSets</c> 的實作。<b>跑在呼叫端外掛的執行緒上。</b></summary>
-    /// <remarks>
-    /// 🔴 不可以直接走訪 <c>QoLBar.Config.CndSetCfgs</c>：那是 framework 執行緒正在增刪的 <c>List&lt;T&gt;</c>，
-    /// 從別的執行緒走訪好一點是 <c>InvalidOperationException</c>，壞一點是讀到撕裂的內部陣列。從同一份快照回答。
-    /// </remarks>
+    /// <remarks>🔴 不直接走訪 <c>QoLBar.Config.CndSetCfgs</c>（framework 執行緒正在增刪），從同一份快照回答。</remarks>
     public static string[] GetConditionSetNamesForIpc() => Snapshot.CopyNames();
 
-    // 節流：EzThrottler 不是執行緒安全的、而且是全外掛共用（本外掛沒用 ECommons，但同一條理由成立），
-    // 所以自己用 CAS 做。第一次一定放行；之後每 10 秒最多一則。
+    // 跑在呼叫端執行緒，所以用 CAS 節流：第一次一定放行，之後每 10 秒最多一則。
     private static void LogSnapshotMiss(int i, int count)
     {
         var now = Environment.TickCount64;
@@ -488,9 +441,7 @@ public static class ConditionManager
 
     #region 條件擲例外時的節流診斷
 
-    // 🔴 ICondition.Check 裡有原生指標解參與 FFXIVClientStructs 的產生式 Instance()（位址解不出來時擲
-    // InvalidOperationException，訊息裡逐字帶著特徵碼），所以「條件組莫名其妙一直不成立」在台服真的會發生；
-    // 例外一律吞成 false，這裡只多寫一則 log，回傳值與快取行為不變。
+    // 條件擲例外（例如 CS Instance() 位址沒解到）一律算 false，這裡只多寫一則 log，回傳值與快取不變。
 
     // 鍵＝(條件型別 ID, 條件組名)。上限只是防呆（使用者反覆改名可能長出新鍵），滿了就整個清掉。
     private static readonly Dictionary<(string conditionId, string setName), long> lastConditionErrorLog = new();
@@ -498,11 +449,7 @@ public static class ConditionManager
     private const long ConditionErrorLogIntervalMs = 60_000;
     private const int MaxConditionErrorLogKeys = 256;
 
-    /// <summary>條件擲例外時寫一則節流過的 Information。回傳值與行為完全不受影響。</summary>
-    /// <remarks>
-    /// 🔴 <b>log 呼叫在鎖外面。</b> 這段跑在 framework 執行緒上（含 <c>WarmIpcRequestedSets</c> 的
-    /// 預熱路徑），鎖內只做時間比對與記錄，決定要不要寫之後<b>先放掉鎖</b>再呼叫 <c>LogInfo</c>。
-    /// </remarks>
+    /// <summary>條件擲例外時寫一則節流過的 Information；log 呼叫在鎖外面。</summary>
     private static void LogConditionError(ICondition condition, string setName, Exception e)
     {
         if (!ShouldLogConditionError(condition.ID, setName)) return;

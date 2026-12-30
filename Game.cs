@@ -47,11 +47,8 @@ public unsafe class Game
         }
     }
 
-    // 🔴 Framework.Instance() 與下面 EventFramework 同理,是 [StaticAddress(..., isPointer: true)]
-    //    —— 讀「指標的位址」再解參考一層,登入前那個槽就是 0,回的是 null 不是擲例外。
-    //    裸解參考 null 原生指標是攔不到的 AVE(try/catch 無效)。
-    //    📌 回 null 而不是退回 UnixEpoch:退回紀元會變成「00:00」,可能剛好落進使用者設定的
-    //    時段條件裡而靜默成立,那比「條件不成立」難察覺得多。
+    // 🔴 Framework.Instance() 是 isPointer 的 StaticAddress，登入前回 null（裸解參考＝攔不到的 AVE）。
+    // 回 null 而不退回紀元：「00:00」可能落進使用者的時段條件而靜默成立。
     public static DateTimeOffset? EorzeaTime
     {
         get
@@ -63,11 +60,7 @@ public unsafe class Game
         }
     }
 
-    // 兩層都會是 null,而且都是常態不是異常:
-    //   EventFramework.Instance() 是 [StaticAddress(..., isPointer: true)] —— 讀「指標的位址」,登入前那個槽就是 0。
-    //   GetInstanceContentDirector() 不在副本裡時回 null —— CS 自己的 GetInstanceContentDirector<T>() 就先判過空才用。
-    // 解參考 null 原生指標是攔不到的 AVE(try/catch 無效),而這支被 ExplorerModeCondition.Check 每次判定條件時呼叫。
-    // 讀不到一律回 false(＝不在探索模式),對「不在副本裡」來說本來就是正確答案。
+    // 兩層都常態為 null：EventFramework 登入前、ContentDirector 不在副本裡；讀不到一律回 false（＝不在探索模式）。
     public static bool IsInExplorerMode
     {
         get
@@ -80,10 +73,8 @@ public unsafe class Game
         }
     }
 
-    // 🔴 這幾個取得器（含下面的 raptureShellModule／raptureMacroModule）刻意是每次存取重查的屬性，不跨幀保存指標：
-    //    登出回標題畫面時整棵 UIModule 樹會被拆掉，留著的舊指標之後任何一次解參考都是攔不到的 AccessViolationException。
-    //    取法用 ClientStructs 自帶的 Instance()（上一層為 null 就回 null），重查成本只是幾個 vtable 跳轉。
-    // ⚠️ 它們拿得到 null，所以本檔每一個消費點都要判空。
+    // 🔴 這幾個取得器（含下面的 raptureShellModule／raptureMacroModule）刻意每次重查、不跨幀保存指標：
+    //    登出時 UIModule 樹會被拆掉。它們可能回 null，每一個消費點都要判空。
     public static UIModule* uiModule => UIModule.Instance();
     public static AgentInventoryContext* agentInventoryContext => AgentInventoryContext.Instance();
     public static AddonConfig* addonConfig => AddonConfig.Instance();
@@ -188,10 +179,7 @@ public unsafe class Game
 
     public static void Initialize()
     {
-        // 🔴 Framework.Instance()（isPointer:true）與 GetUIModule() 都可能回 null。這裡是插件載入時的一次性就緒檢查，
-        //    失敗語意＝「這個插件沒有辦法運作」，所以擲一個訊息明確的受管理例外，而不是對 null 裸解參考
-        //    （攔不到的 AVE，整個遊戲閃退且堆疊指不到這裡）。呼叫端已經包在 try/catch 裡，會記錄
-        //    "Failed loading QoLBar!" 並讓 pluginReady 維持 false。這裡不把任何指標存起來。
+        // 一次性就緒檢查：拿到 null 就擲受管理例外（呼叫端 catch 後 pluginReady 維持 false），不裸解參考、不存指標。
         var framework = Framework.Instance();
         if (framework == null)
             throw new InvalidOperationException("Game.Initialize: Framework.Instance() 回 null,遊戲尚未就緒。");
