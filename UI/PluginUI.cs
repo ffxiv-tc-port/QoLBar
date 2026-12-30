@@ -277,7 +277,8 @@ public class PluginUI : IDisposable
             QoLBar.Config.Save();
             QoLBar.SetupFont();
         }
-        ImGuiEx.SetItemTooltip("Default: ??".Loc(QoLBar.DefaultFontSize));
+        if (ImGui.IsItemHovered())
+            ImGuiEx.SetTooltip("Default: ??".Loc(QoLBar.DefaultFontSize));
 
         ImGui.SetNextItemWidth(quarterWidth);
         if (ImGui.InputInt("Backup Timer".Loc(), ref QoLBar.Config.BackupTimer))
